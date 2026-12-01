@@ -556,3 +556,5 @@ dialog .file-picker { grid-area: auto; }
   .coproducer { gap: 5px; padding: 6px 10px; }
   .coproducer-quick { display: none; }
 }
+.ai-slot { margin-top: 6px; }
+.coproducer-toggle { width: 100%; }

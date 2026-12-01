@@ -10,7 +10,7 @@ session) and on LAS-174 (original-vs-processed measurement).
 | `src/ai/chat-contract.js` | `mps-ai-chat` v1. Provider registry, capability registry, case library, `buildChatContext()`, `contextKey()`, `outboundPreview()`, `validateReply()`. |
 | `src/ai/local-responder.js` | "Local analysis (no AI model)". Matches the question against a fixed list of intents (keyword tables) and answers each one from measurements and the capability registry. |
 | `src/ai/chat-session.js` | Chat history for this session only. One request at a time. Cancel, retry and clear. Changing the context invalidates the chat. |
-| `src/AiCoProducer.jsx` | Header toggle plus the drawer: provider selector, context facts, "Measure original vs processed", conversation log, composer. |
+| `src/AiCoProducer.jsx` | Toggle in the Master panel's `ai-coproducer` slot, plus the full-height drawer: provider selector, context facts, "Measure original vs processed", conversation log, composer. |
 
 ## Reply shape (`mps-ai-chat-reply` v1)
 Each reply holds these fields:
@@ -50,7 +50,7 @@ Unknown fields are refused. So is any provider other than a connected one.
 OpenAI, Claude, Gemini and Grok are listed as "Not connected — integration in LAS-121", and Send is disabled while one of them is selected. No client-side API calls are made. A paid consumer subscription is not assumed to grant API access.
 
 ## Feature flags
-None. The drawer is part of the normal studio, like the other LAS features. The toggle sits in the header in every layout. The `data-slot="ai-coproducer"` mount point in the Master panel is left in place for later in-panel views.
+None. The drawer is part of the normal studio, like the other LAS features. In every layout, the toggle sits in the Master panel's `data-slot="ai-coproducer"` mount point. That panel scrolls, so the toggle cannot widen the page or the header. The drawer opens as a full-height overlay on the right edge.
 
 ## Follow-ups (not in M1)
 - **LAS-121:** server-side provider adapters, with a per-request consent preview of `outboundPreview()`, timeouts, cancellation and cost/error handling. All provider output goes through `validateReply()` and `validateEqPayload()`.

@@ -241,8 +241,6 @@ function App() {
           {/* Project save state (LAS-69); a polite live region, not a second role=status. */}
           <span className={`version project-status${project.dirty ? ' is-dirty' : ''}${project.phase === 'error' ? ' is-error' : ''}`} aria-live="polite" title={project.status}>{project.status}</span><HelpTip id="project.status" className="inline" />
           {project.missingCount > 0 && <button type="button" className="heading-button" onClick={project.openRelink}>{project.missingCount} audio file{project.missingCount > 1 ? 's' : ''} missing — Relink…</button>}
-          {/* AI Co-Producer chat (LAS-120 / #107): global entry; local analysis only, never changes settings. */}
-          <AiCoProducer track={track} file={currentFile} analysis={analysis} chain={chain} projectId={project.project.id} stemCount={stemCount} />
           <WithHelp id="dialogs.references"><ReferencesDialog /></WithHelp><WithHelp id="dialogs.account"><AccountDialog currentFile={currentFile} /></WithHelp><HelpButton />
         </div>
       </header>
@@ -292,9 +290,10 @@ function App() {
             <p className="eyebrow">OUTPUT STAGE</p>
             <ListenSwitch value={listening} onChange={listen} disabled={!track} help="master.listen" />
             <SuggestionsPanel engine={engine} file={currentFile} chain={chain} projectId={project.project.id} sampleRate={track ? track.sampleRate : 48000} />
+            {/* Stable mount point for the AI Co-Producer chat (#107 / LAS-120) in every layout: the toggle sits
+                here and opens a full-height drawer. Local analysis only; it never changes settings. */}
+            <div data-slot="ai-coproducer" className="ai-slot"><AiCoProducer track={track} file={currentFile} analysis={analysis} chain={chain} projectId={project.project.id} stemCount={stemCount} /></div>
             <LoudnessMatch engine={engine} file={currentFile} params={chain.params} />
-            {/* Stable mount point for the AI Co-Producer chat (#107) in every layout; empty until it mounts. */}
-            <div data-slot="ai-coproducer" className="ai-slot" />
           </div>
           <div className="master-level">
             <MasterLevel value={masterDb} onChange={changeMaster} disabled={!playable} vertical={layout === 'b' || layout === 'c' || layout === 'd'}

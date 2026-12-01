@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { CAPABILITIES, CASES, PROVIDERS, buildChatContext, providerById } from './ai/chat-contract.js';
 import { createChatSession } from './ai/chat-session.js';
 import { respondLocally } from './ai/local-responder.js';
@@ -101,7 +102,7 @@ export function AiCoProducer({ track, file, analysis, chain, projectId, stemCoun
   return (
     <>
       <button ref={toggle} type="button" className="coproducer-toggle" aria-expanded={open} aria-controls="coproducer-drawer" onClick={() => (open ? close() : setOpen(true))}>AI Co-Producer</button>
-      {open && (
+      {open && createPortal(
         <aside id="coproducer-drawer" className="coproducer panel" aria-labelledby={titleId} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}>
           <div className="coproducer-head">
             <h2 id={titleId}>AI Co-Producer</h2>
@@ -145,7 +146,8 @@ export function AiCoProducer({ track, file, analysis, chain, projectId, stemCoun
             </div>
           </form>
           <p className="fine-print">Session only · nothing is sent or saved · the chat never changes your settings.</p>
-        </aside>
+        </aside>,
+        document.body,
       )}
     </>
   );
