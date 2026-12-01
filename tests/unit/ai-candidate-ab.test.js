@@ -115,6 +115,14 @@ describe('candidate A/B (chat EQ cards)', () => {
     expect(r.coordinator.holder).toBeNull();
   });
 
+  test('ending without an active comparison never touches the shared trim or another owner’s preview', () => {
+    const r = rig();
+    r.coordinator.play(OWNERS.ai, defaultChain()); // the Suggestions panel compares (its own trim is set)
+    r.ab.end(); // e.g. the chat panel closes or is cleared
+    expect(r.trims).toEqual([]);
+    expect(r.coordinator.holder).toBe(OWNERS.ai);
+  });
+
   test('switching cards cancels the first level match; Apply commits once and frees the slot', () => {
     const r = rig();
     const s1 = r.session(-2);

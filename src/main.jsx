@@ -180,7 +180,7 @@ function App() {
   const project = useProject({ engine, chain, listening, listen, windows, setWindows, track, currentFile, stems, setStems, resetSession, loadTrack });
   // AI Co-Producer (LAS-120): the conversation lives here, so closing the panel keeps it; the panel
   // itself (and any A/B preview it runs) exists only while open.
-  const coProducer = useCoProducer({ file: currentFile, track, chain, projectId: project.project.id, stems, analysis });
+  const coProducer = useCoProducer({ file: currentFile, track, chain, projectId: project.project.id, projectName: project.project.name, stems, analysis });
   const [coProducerOpen, setCoProducerOpen] = useState(false);
   const coProducerToggle = useRef(null);
   function closeCoProducer() {

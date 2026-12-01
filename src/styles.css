@@ -186,6 +186,12 @@ footer { letter-spacing: .3px; font-size: 10px; line-height: 1.6; }
   .masthead-tools { gap: 4px; }
   .masthead-tools button { padding: 4px 7px; font-size: 11px; }
 }
+/* LAS-120: from 1001 to 1199 px the full-size header tools (now with the AI Co-Producer button) do not
+   fit beside the brand either and widened the page; the tools keep a compact spacing there too. */
+@media (min-width: 1001px) and (max-width: 1199px) {
+  .masthead-tools { gap: 6px; }
+  .masthead-tools button { padding: 4px 9px; font-size: 12px; }
+}
 @media (max-width: 760px) {
   /* LAS-69/70: project status, help icons and Help wrap instead of widening the page. */
   .masthead-tools { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }

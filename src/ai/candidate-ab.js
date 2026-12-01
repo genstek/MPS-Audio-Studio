@@ -22,13 +22,18 @@ export function createCandidateAb({ coordinator, owner, setTrim, measureLevels, 
     setTrim(live && state.level === 'ready' ? comparisonTrimDb(state.side, state.differenceDb) : 0);
   }
 
+  // Ends this comparison. Without one it changes nothing: the trim and the slot are shared, and another
+  // feature's A/B (the Suggestions panel) may be using the trim at that moment.
   function end() {
-    const had = state !== null;
+    if (state === null && job === null) {
+      coordinator.release(owner); // only frees the slot if this owner holds it
+      return;
+    }
     cancelJob();
     state = null;
     setTrim(0);
     coordinator.release(owner);
-    if (had) emit();
+    emit();
   }
 
   // Plays B of `key`: session.preview(true) validates the candidate and refuses while another owner

@@ -37,7 +37,7 @@ function createBox(initial) {
 
 // The chat session lives with the studio (not with the panel), so closing and reopening the panel keeps
 // the conversation. Measurements are cached per track and settings revision, in memory only.
-export function useCoProducer({ file, track, chain, projectId, stems, analysis }) {
+export function useCoProducer({ file, track, chain, projectId, projectName = null, stems, analysis }) {
   const mediaId = track ? mediaIdOf(file) : null;
   const revision = chainRevision(chain.params);
   const [measuredKey, setMeasuredKey] = useState(null);
@@ -51,7 +51,7 @@ export function useCoProducer({ file, track, chain, projectId, stems, analysis }
   );
   const [env] = useState(() => createBox({}));
   useEffect(() => {
-    env.set({ file, mediaId, chain: chain.params, chainRevision: revision, context, timeline, privateNames: [file?.name, ...stems.map(stem => stem?.name)].filter(Boolean) });
+    env.set({ file, mediaId, chain: chain.params, chainRevision: revision, context, timeline, privateNames: [file?.name, projectName, ...stems.map(stem => stem?.name)].filter(Boolean) });
   });
   const [session] = useState(() => {
     const getEnv = env.get;
@@ -293,7 +293,7 @@ export function CoProducerPanel({ coProducer, chain, engine, file, onSeek, onClo
     const titleId = `ai-action-${key.replace(/[^a-z0-9-]/gi, '-')}`;
     return (
       <article key={action.id} className={`ai-action is-${action.status}`} aria-labelledby={titleId} data-capability={action.capability}>
-        <h5 id={titleId}>{action.title} <span className="proposal-status">{status}</span></h5>
+        <h4 id={titleId}>{action.title} <span className="proposal-status">{status}</span></h4>
         <p>{action.detail}</p>
         {action.filters.length > 0 && <p className="ai-filters">Proposed EQ: {action.filters.map(f => `Bell ${f.frequency} Hz, ${signed(f.gain)} dB, Q ${f.q}`).join(' · ')}</p>}
         {action.risk && <p className="fine-print">Risk: {action.risk}</p>}
@@ -321,7 +321,7 @@ export function CoProducerPanel({ coProducer, chain, engine, file, onSeek, onClo
         <p className="ai-explanation">{response.explanation}</p>
         {response.evidence.length > 0 && (
           <section className="ai-section" aria-label="Measured evidence">
-            <h4>Evidence</h4>
+            <h3>Evidence</h3>
             <ul className="ai-evidence">
               {response.evidence.map(item => (
                 <li key={item.id}>
@@ -333,17 +333,17 @@ export function CoProducerPanel({ coProducer, chain, engine, file, onSeek, onClo
             </ul>
           </section>
         )}
-        {response.actions.length > 0 && <section className="ai-section" aria-label="Suggested actions"><h4>Actions</h4>{response.actions.map(action => actionCard(message, action))}</section>}
-        {response.risks.length > 0 && <section className="ai-section" aria-label="Risks and alternatives"><h4>Risks and alternatives</h4><ul>{response.risks.map(text => <li key={text}>{text}</li>)}</ul></section>}
+        {response.actions.length > 0 && <section className="ai-section" aria-label="Suggested actions"><h3>Actions</h3>{response.actions.map(action => actionCard(message, action))}</section>}
+        {response.risks.length > 0 && <section className="ai-section" aria-label="Risks and alternatives"><h3>Risks and alternatives</h3><ul>{response.risks.map(text => <li key={text}>{text}</li>)}</ul></section>}
         {response.unsupported.length > 0 && (
           <section className="ai-section" aria-label="Not available yet">
-            <h4>Not available yet</h4>
+            <h3>Not available yet</h3>
             <ul>{response.unsupported.map(u => <li key={u.capability}><strong>{CAPABILITIES[u.capability].label}:</strong> {u.reason}</li>)}</ul>
           </section>
         )}
         {response.cases.length > 0 && (
           <section className="ai-section" aria-label="Case references">
-            <h4>Case references</h4>
+            <h3>Case references</h3>
             <ul>{response.cases.map(id => { const item = caseById(id); return <li key={id}><strong>{id}</strong> — {item.lesson} <span className="fine-print">Limit: {item.limitation}</span></li>; })}</ul>
           </section>
         )}
@@ -393,7 +393,7 @@ export function CoProducerPanel({ coProducer, chain, engine, file, onSeek, onClo
         <span className="fine-print" data-testid="ai-provider-status">OpenAI, Claude, Gemini, Grok: Not connected — integration in LAS-121. Nothing is sent over the network.</span>
       </div>
       <p className="ai-context fine-print" data-testid="ai-context">{contextLine(context)}</p>
-      <ol ref={log} className="ai-log" role="log" aria-label="Conversation" tabIndex={0}>
+      <div ref={log} className="ai-log" role="log" aria-label="Conversation" tabIndex={0}><ol className="ai-messages">
         {snapshot.messages.length === 0 && (
           <li className="ai-empty">
             <p>Ask about this track. Answers come from measurements made on this device; nothing changes until you press Apply on an EQ card.</p>
@@ -412,7 +412,7 @@ export function CoProducerPanel({ coProducer, chain, engine, file, onSeek, onClo
             {message.outdated && message.status === 'done' && <p className="fine-print">Made for earlier settings, another track or project. Ask again for a current answer; its actions are disabled.</p>}
           </li>
         ))}
-      </ol>
+      </ol></div>
       <p className="fine-print ai-notice" role="status" aria-live="polite">{notice}</p>
       {problem && <p className="account-error" role="alert">{problem}</p>}
       <form className="ai-composer" onSubmit={onSubmit}>
