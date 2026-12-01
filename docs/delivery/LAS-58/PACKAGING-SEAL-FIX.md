@@ -69,4 +69,21 @@ The same run showed that the CI app was **not universal**: `lipo` reported `Non-
     out of the image. It then failed on the architecture check (arm64 only, see above). This is correct
     fail-closed behaviour: no `apple-development-builds` artifact was uploaded, only `apple-signature-diagnostics`.
   - The launch smoke did not run in this run, because packaging failed first.
-- macOS CI after the universal fix: results will be recorded here once the run for the new head has finished.
+- macOS CI after the universal fix, [run 46573638898](https://github.com/genstek/MPS-Audio-Studio/actions/runs/46573638898)
+  (head `4dcaf5f7`, built merge commit `a5f77408`, macOS 15.8.2 arm64 runner, Xcode 16.4): **all steps PASS**.
+  - Universal build: Xcode linked both `Objects-normal/arm64` and `Objects-normal/x86_64` with `lipo -create`.
+    Executable archs `x86_64 arm64`, minos 13.0 on both slices.
+  - Raw output still linker-signed, `Sealed Resources=none`, verify FAIL (recorded only; third reproduction).
+    `spctl --assess` on the raw app: `rejected`.
+  - Sealed: `flags=0x2(adhoc)`, `Sealed Resources version=2 rules=13 files=11`, `valid on disk`.
+  - DMG: `hdiutil verify` VALID. The mounted app and its copy pass strict verification. Archs, minos and WebAssets
+    checks pass.
+  - Launch smoke on the copy taken out of the DMG: PASS. The `MPSMac` process listened on `127.0.0.1:64050`, was still
+    running 5 s later, and there was no crash report.
+  - `shasum -a 256 -c`: OK for `MPS-Audio-Studio-development-universal-adhoc-4dcaf5f7473a.dmg`
+    (`7227ab17…afbf9`), `MPSMac-dev-adhoc-4dcaf5f7473a.zip` and `MPSiOS-simulator-only-4dcaf5f7473a.zip`.
+  - The `apple-development-builds` artifact was uploaded with `PROVENANCE.txt`, `SHA256SUMS.txt` and
+    `SIGNATURE-DIAGNOSTICS.txt` (14-day retention).
+- Still **not** verified: Gatekeeper acceptance of a browser-downloaded copy (not notarized), offline launch, sandbox
+  behaviour on Ventura hardware, and UI/audio QA. Owner MacBook QA (Apple Silicon and Intel Ventura) is PENDING. Use
+  the artifact from the run on this PR's final head.
