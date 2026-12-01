@@ -4,7 +4,7 @@ Four different things — do not confuse them:
 
 | Artifact | What it is | Installs on |
 | --- | --- | --- |
-| Development DMG / app ZIP (unsigned, Debug) | Owner-only QA build | Macs, macOS 13+, after a Gatekeeper override for this one app |
+| Development DMG / app ZIP (ad-hoc sealed, Debug; not Developer ID, not notarized) | Owner-only QA build | Macs, macOS 13+, after approving this one app in Privacy & Security |
 | Signed + notarized DMG | Production installer; needs Apple Developer Program | Macs, macOS 13+, no warning |
 | iOS simulator ZIP | `MPSiOS.app` for the Xcode Simulator | **Simulator only. Cannot install on a physical iPhone.** |
 | Physical iPhone / TestFlight | Needs team, provisioning, App Store Connect | Blocked without Apple credentials |
@@ -28,9 +28,10 @@ Four different things — do not confuse them:
 1. Repo → **Actions** → **Apple build validation** → **Run workflow** → branch `main` → **Run workflow**.
 2. Open the run; confirm the commit SHA shown matches `git rev-parse origin/main`.
 3. All steps (prepare, lint/unit, Mac build, AssetServerTests, iOS simulator build, package) must be green.
-4. Scroll to **Artifacts** → download `apple-development-builds` (14-day retention). It holds the unsigned DMG, app ZIP, simulator ZIP and `SHA256SUMS.txt`.
+4. Scroll to **Artifacts** → download `apple-development-builds` (14-day retention). It holds the ad-hoc sealed DMG and app ZIP, the simulator ZIP, `SHA256SUMS.txt` (every file), `PROVENANCE.txt` and `SIGNATURE-DIAGNOSTICS.txt`. File names end in the first 12 characters of the source commit SHA.
+5. The artifact is uploaded only if the app was sealed, the app copied out of the DMG passed `codesign --verify --deep --strict`, and the launch smoke passed (LAS-58 / #124). If a run has only `apple-signature-diagnostics`, the packaging failed. Do not install anything from that run.
 
-Note: the workflow checksum file covers the DMG only, and the CI DMG name does not embed the SHA. Prefer the local script below when you need traceable provenance.
+`PROVENANCE.txt` lists `source_head_sha` (the PR head, or the main commit) and `built_commit_sha` (for a PR this is GitHub's merge commit). Check the SHA you are about to install against the PR or main commit.
 
 ## B. Build a development DMG locally (recommended)
 
@@ -45,14 +46,15 @@ git switch main && git pull --ff-only          # latest main
 bash scripts/apple/package-dev-macos.sh
 ```
 
-Output in `artifacts/apple-dev/MPS-Audio-Studio-<ver>+<build>-<sha>[-dirty]-DEV-UNSIGNED/`:
-`*.dmg`, `*-app.zip`, `SHA256SUMS.txt`, `PROVENANCE.txt` (git SHA, Xcode, host OS, architectures, minos). The script aborts if the executable lacks `x86_64` or `arm64`, or its minimum macOS is not 13.0. The underlying Xcode `.app` is `apple/build/Build/Products/Debug/MPSMac.app`.
+Output in `artifacts/apple-dev/MPS-Audio-Studio-<ver>+<build>-<sha>[-dirty]-DEV-ADHOC/`:
+`*.dmg`, `*-app.zip`, `SHA256SUMS.txt`, `PROVENANCE.txt` (git SHA, Xcode, host OS, architectures, minos) and `SIGNATURE-DIAGNOSTICS.txt`. The script aborts if the executable lacks `x86_64` or `arm64`, if its minimum macOS is not 13.0, or if the sealed app or the app inside the DMG fails strict `codesign` verification. The raw Xcode `.app` is `apple/build/Build/Products/Debug/MPSMac.app`. It has no bundle seal and is **not** the app to install; the DMG contains the sealed copy.
 
 Verify manually:
 
 ```sh
-cd artifacts/apple-dev/*-DEV-UNSIGNED
+cd artifacts/apple-dev/*-DEV-ADHOC
 shasum -a 256 -c SHA256SUMS.txt
+bash ../../../scripts/apple/verify-dev-dmg.sh *.dmg   # seal, archs, minos, WebAssets
 APP=../../../apple/build/Build/Products/Debug/MPSMac.app
 EXE="$APP/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$APP/Contents/Info.plist")"
 lipo -archs "$EXE"                      # expect: x86_64 arm64
@@ -65,7 +67,7 @@ The build host (macOS 14/15 CI, Xcode 15+) is distinct from the minimum runtime 
 ## C. Install, launch, update, uninstall
 
 1. Mount the DMG, drag **MPS Audio Studio** to **Applications**, eject the DMG.
-2. First launch: the build is unsigned, so Gatekeeper blocks it. Right-click the app → **Open** → **Open**, or System Settings → Privacy & Security → **Open Anyway** for this app. Do **not** run `spctl --master-disable` or otherwise disable Gatekeeper globally. Files downloaded via browser carry a quarantine flag; a locally built DMG usually does not.
+2. First launch: the build is ad-hoc sealed but not notarized, so Gatekeeper will not open a downloaded copy straight away. Approve this one app with Apple's own control: System Settings → Privacy & Security → **Open Anyway**. On macOS 15 this is the only path, because Control-click → Open no longer offers it. Do **not** run `spctl --master-disable` or otherwise disable Gatekeeper globally, and do not strip quarantine. Files downloaded in a browser are quarantined; a DMG you built locally usually is not. Only notarization (section G) removes the prompt.
 3. Relaunch normally afterwards.
 4. Update: quit the app, build/download the newer DMG, verify checksum, drag over the old app (Replace). Settings and sessions are in-memory; save exports/JSON first.
 5. Uninstall: quit, move the app from Applications to Trash. Exports stay where you saved them.
@@ -85,7 +87,7 @@ Also use Console.app → Crash Reports (`MPSMac`), and Safari Develop → Web In
 - `xcodegen: command not found` → `brew install xcodegen`.
 - `npm ci` fails → check `node -v` (22.13+).
 - Xcode picks the wrong toolchain → `sudo xcode-select -s /Applications/Xcode.app`.
-- "damaged and can't be opened" on a downloaded artifact → `xattr -dr com.apple.quarantine "/Applications/MPS Audio Studio.app"` (that app only), after verifying the SHA-256.
+- "damaged and can't be opened" → the bundle signature is broken (LAS-58 / #124: `code has no resources but signature indicates they must be present`). Do **not** remove quarantine or re-sign the downloaded app. Delete it, then install a DMG from a CI run that uploaded `apple-development-builds` (its checks passed) or build one locally with `package-dev-macos.sh`. Attach the output of `codesign --verify --deep --strict --verbose=4 "/Applications/MPS Audio Studio.app"` and `PROVENANCE.txt` to the bug report.
 - Blank window → confirm `WebAssets` exists in the bundle; rerun the script.
 - DMG exists error → move the old output directory.
 
