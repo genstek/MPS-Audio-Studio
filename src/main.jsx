@@ -7,6 +7,7 @@ import { MixerPanel } from './MixerPanel.jsx';
 import { ExportDialog } from './ExportDialog.jsx';
 import { ConvertDialog } from './ConvertDialog.jsx';
 import { SuggestionsPanel } from './SuggestionsPanel.jsx';
+import { AiCoProducer } from './AiCoProducer.jsx';
 import { ListenSwitch, LoudnessMatch } from './ListeningControls.jsx';
 import { useChainSettings } from './useChainSettings.js';
 import { ReferencesDialog } from './ReferencesDialog.jsx';
@@ -240,6 +241,8 @@ function App() {
           {/* Project save state (LAS-69); a polite live region, not a second role=status. */}
           <span className={`version project-status${project.dirty ? ' is-dirty' : ''}${project.phase === 'error' ? ' is-error' : ''}`} aria-live="polite" title={project.status}>{project.status}</span><HelpTip id="project.status" className="inline" />
           {project.missingCount > 0 && <button type="button" className="heading-button" onClick={project.openRelink}>{project.missingCount} audio file{project.missingCount > 1 ? 's' : ''} missing — Relink…</button>}
+          {/* AI Co-Producer chat (LAS-120 / #107): global entry; local analysis only, never changes settings. */}
+          <AiCoProducer track={track} file={currentFile} analysis={analysis} chain={chain} projectId={project.project.id} stemCount={stemCount} />
           <WithHelp id="dialogs.references"><ReferencesDialog /></WithHelp><WithHelp id="dialogs.account"><AccountDialog currentFile={currentFile} /></WithHelp><HelpButton />
         </div>
       </header>

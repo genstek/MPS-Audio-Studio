@@ -1,0 +1,193 @@
+import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { CAPABILITIES, CASES, PROVIDERS, buildChatContext, providerById } from './ai/chat-contract.js';
+import { createChatSession } from './ai/chat-session.js';
+import { respondLocally } from './ai/local-responder.js';
+import { chainRevision } from './ai/eq-proposal.js';
+import { startRender } from './render-client.js';
+
+// LAS-120 (M1): AI Co-Producer chat drawer. Local analysis only: answers come from on-device
+// measurements and the capability registry, never from a model, and nothing is sent anywhere.
+// EQ candidates are read-only here; Preview / Apply / Undo stay in Suggestions, which owns the
+// validated proposal sessions and the preview slot. The chat never changes settings.
+
+// Opaque media identity for this panel (never the file name or bytes).
+const mediaIds = new WeakMap();
+let mediaCounter = 0;
+const mediaIdOf = file => {
+  if (!file) return null;
+  if (!mediaIds.has(file)) mediaIds.set(file, `chat-media-${++mediaCounter}`);
+  return mediaIds.get(file);
+};
+const time = at => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const QUICK = ['What is loaded?', 'How loud is it?', 'Any peaks or clipping?', 'Is the stereo image mono-safe?', 'Tonal balance — any EQ suggestions?', 'Should I export at 96 kHz?'];
+const STATUS_LABEL = { pending: 'Answering…', done: '', error: 'Error', cancelled: 'Cancelled', stale: 'Out of date — the track, project or settings changed' };
+
+export function AiCoProducer({ track, file, analysis, chain, projectId, stemCount }) {
+  const [open, setOpen] = useState(false);
+  const [session] = useState(() => createChatSession({ responder: (text, context) => respondLocally(text, context) }));
+  const chat = useSyncExternalStore(session.subscribe, session.getState);
+  const [provider, setProvider] = useState('local');
+  const [draft, setDraft] = useState('');
+  const [notice, setNotice] = useState('');
+  const [measurement, setMeasurement] = useState(null); // { mediaId, revision, report }
+  const [measuring, setMeasuring] = useState(null); // { progress } while rendering
+  const job = useRef(null);
+  const toggle = useRef(null);
+  const input = useRef(null);
+  const log = useRef(null);
+  const titleId = useId();
+
+  const mediaId = mediaIdOf(file);
+  const revision = chainRevision(chain.params);
+  const context = buildChatContext({ track, file, analysis, measurement, chainParams: chain.params, chainRevision: revision, projectId: projectId ?? null, mediaId, stemCount });
+
+  // Context change (track replaced, project switched, settings edited) cancels pending work and
+  // marks earlier answers stale.
+  const key = `${projectId ?? '-'}|${mediaId ?? '-'}|${revision}`;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (session.setContext(context)) setNotice('The track, project or settings changed; earlier answers are marked out of date.');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, session]);
+  // A measurement belongs to one file: replacing it cancels a running render.
+  useEffect(() => () => { job.current?.cancel(); job.current = null; setMeasuring(null); }, [mediaId]);
+  useEffect(() => () => { job.current?.cancel(); session.dispose(); }, [session]);
+  useEffect(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight; }, [chat.messages]);
+  useEffect(() => { if (open) input.current?.focus(); }, [open]);
+
+  function close() {
+    setOpen(false);
+    toggle.current?.focus();
+  }
+
+  async function send(text) {
+    setNotice('');
+    const result = await session.send(text, context, provider);
+    if (result.ok) setDraft(current => (current === text ? '' : current));
+    else if (result.reason === 'not-connected') setNotice(`${providerById(provider).label} is not connected. Choose Local analysis to ask on this device.`);
+    else if (result.reason === 'too-long') setNotice('The message is too long (2000 characters at most).');
+  }
+
+  async function measure() {
+    if (!file) return;
+    job.current?.cancel();
+    const params = chain.params;
+    const at = { mediaId, revision: chainRevision(params) };
+    setNotice('');
+    setMeasuring({ progress: 0 });
+    const current = startRender(file, { mode: 'suggest', params }, p => setMeasuring({ progress: p?.fraction ?? 0 }));
+    job.current = current;
+    try {
+      const { report } = await current.result;
+      if (job.current !== current) return;
+      setMeasurement({ ...at, report });
+      setNotice('Measured the original and the processed render of your current settings.');
+    } catch (failure) {
+      if (failure.name !== 'AbortError' && job.current === current) setNotice(`Measurement failed: ${failure.message}`);
+    } finally {
+      if (job.current === current) { job.current = null; setMeasuring(null); }
+    }
+  }
+
+  function cancelMeasure() {
+    job.current?.cancel();
+    job.current = null;
+    setMeasuring(null);
+    setNotice('Measurement cancelled.');
+  }
+
+  const selected = providerById(provider);
+  const busy = Boolean(chat.pending);
+  return (
+    <>
+      <button ref={toggle} type="button" className="coproducer-toggle" aria-expanded={open} aria-controls="coproducer-drawer" onClick={() => (open ? close() : setOpen(true))}>AI Co-Producer</button>
+      {open && (
+        <aside id="coproducer-drawer" className="coproducer panel" aria-labelledby={titleId} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}>
+          <div className="coproducer-head">
+            <h2 id={titleId}>AI Co-Producer</h2>
+            <span className="badge" data-testid="coproducer-mode">LOCAL ANALYSIS · NO AI MODEL</span>
+            <button type="button" className="coproducer-close" aria-label="Close AI Co-Producer" onClick={close}>×</button>
+          </div>
+          <div className="coproducer-provider">
+            <label>Provider <select value={provider} onChange={e => setProvider(e.target.value)}>
+              {PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.connected ? p.label : `${p.label} — not connected`}</option>)}
+            </select></label>
+            <p className={`coproducer-provider-status${selected.connected ? '' : ' is-off'}`} data-testid="provider-status">{selected.status}</p>
+          </div>
+          <dl className="coproducer-context" aria-label="Chat context">
+            <div><dt>Track</dt><dd>{track ? `${track.sampleRate.toLocaleString('en-US')} Hz · ${track.channels === 1 ? 'mono' : track.channels === 2 ? 'stereo' : `${track.channels} ch`} · ${track.duration.toFixed(1)} s` : 'None loaded'}</dd></div>
+            <div><dt>Stems</dt><dd>{stemCount}</dd></div>
+            <div><dt>Chain</dt><dd>rev {revision}</dd></div>
+            <div><dt>Original</dt><dd>{context.analysis ? 'Analyzed' : 'Not analyzed'}</dd></div>
+            <div><dt>Processed</dt><dd data-testid="processed-state">{context.measurement ? 'Measured (this chain)' : context.measurementStale ? 'Out of date' : 'Not measured'}</dd></div>
+          </dl>
+          <div className="coproducer-measure">
+            {measuring
+              ? <><span role="status">Measuring… {Math.round(measuring.progress * 100)}%</span><button type="button" onClick={cancelMeasure}>Cancel measurement</button></>
+              : <button type="button" onClick={measure} disabled={!file}>Measure original vs processed</button>}
+          </div>
+          <ol ref={log} className="coproducer-log" role="log" aria-label="Conversation" aria-live="polite" tabIndex={0}>
+            {chat.messages.length === 0 && <li className="coproducer-empty">Ask about loudness, peaks, stereo, tonal balance or sample rate. Answers use only what this app measured on your device.</li>}
+            {chat.messages.map(m => <Message key={m.id} message={m} onRetry={() => session.retry(m.id, context, provider)} retryDisabled={busy || !selected.connected} />)}
+          </ol>
+          {notice && <p className="coproducer-notice" role="status">{notice}</p>}
+          <div className="coproducer-quick" role="group" aria-label="Suggested questions">
+            {QUICK.map(q => <button key={q} type="button" onClick={() => send(q)} disabled={busy || !selected.connected}>{q}</button>)}
+          </div>
+          <form className="coproducer-compose" onSubmit={e => { e.preventDefault(); send(draft); }}>
+            <label htmlFor="coproducer-input" className="visually-hidden">Message to AI Co-Producer</label>
+            <textarea id="coproducer-input" ref={input} rows={2} value={draft} maxLength={2000} placeholder={selected.connected ? 'Ask a question (Enter sends, Shift+Enter new line)' : `${selected.label} is not connected`}
+              onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(draft); } }} />
+            <div className="coproducer-actions">
+              <button type="submit" className="primary" disabled={busy || !draft.trim() || !selected.connected}>Send</button>
+              {busy && <button type="button" onClick={() => session.cancel()}>Cancel</button>}
+              <button type="button" onClick={() => { session.clear(); setNotice('Chat cleared.'); input.current?.focus(); }} disabled={!chat.messages.length}>Clear chat</button>
+            </div>
+          </form>
+          <p className="fine-print">Session only · nothing is sent or saved · the chat never changes your settings.</p>
+        </aside>
+      )}
+    </>
+  );
+}
+
+function Message({ message: m, onRetry, retryDisabled }) {
+  const who = m.role === 'user' ? 'You' : 'Local analysis';
+  return (
+    <li className={`coproducer-msg is-${m.role} is-${m.status}`}>
+      <article aria-label={`${who} ${time(m.at)}`}>
+        <header><strong>{who}</strong> <time>{time(m.at)}</time>{STATUS_LABEL[m.status] && <span className="coproducer-state"> · {STATUS_LABEL[m.status]}</span>}</header>
+        {m.status === 'pending' ? <p>Answering…</p> : <p className="coproducer-text">{m.text}</p>}
+        {m.reply && <Reply reply={m.reply} />}
+        {m.role === 'assistant' && ['error', 'cancelled', 'stale'].includes(m.status) && <button type="button" onClick={onRetry} disabled={retryDisabled}>Retry</button>}
+      </article>
+    </li>
+  );
+}
+
+const KIND = { measured: 'MEASURED', capability: 'APP', case: 'CASE', unknown: 'UNKNOWN' };
+function Reply({ reply }) {
+  return (
+    <div className="coproducer-reply">
+      {reply.evidence.length > 0 && (
+        <ul className="coproducer-evidence" aria-label="Evidence">
+          {reply.evidence.map((e, i) => (
+            <li key={i} data-kind={e.kind}><span className="tag">{KIND[e.kind]}{e.provenance ? ` · ${e.provenance.source}` : ''}</span> {e.label}: {e.value}{e.provenance?.algorithm && e.kind === 'measured' ? <small> ({e.provenance.algorithm}, {e.provenance.scope})</small> : null}</li>
+          ))}
+        </ul>
+      )}
+      {reply.actions.map((a, i) => (
+        <section key={i} className="coproducer-card" aria-label={`Suggestion: ${a.label}`} data-executable="false">
+          <h4>{a.label} <span className="tag">{CAPABILITIES[a.capability].label} · read-only here</span></h4>
+          {a.filters?.map((f, j) => <p key={j}>Bell {f.frequency >= 1000 ? `${f.frequency / 1000} kHz` : `${f.frequency} Hz`}, {f.gain.toFixed(1).replace('-', '−')} dB, Q {f.q}</p>)}
+          <p>{a.detail}</p>
+          {a.risk && <p className="risk">Risk: {a.risk}</p>}
+          <p className="handoff">{a.supported === false ? 'Not offered for Apply.' : `To preview and apply: ${a.handoff ?? CAPABILITIES[a.capability].where}`}</p>
+        </section>
+      ))}
+      {reply.risks.length > 0 && <ul className="coproducer-risks" aria-label="Risks and limitations">{reply.risks.map((r, i) => <li key={i}>{r}</li>)}</ul>}
+      {reply.unsupported.length > 0 && <ul className="coproducer-unsupported" aria-label="Not available">{reply.unsupported.map((u, i) => <li key={i}>{u.label}: {u.status}</li>)}</ul>}
+      {reply.cases.length > 0 && <p className="coproducer-cases">Case notes: {reply.cases.map(id => `${id} — ${CASES[id].lesson}`).join(' ')}</p>}
+    </div>
+  );
+}
