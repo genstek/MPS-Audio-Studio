@@ -17,13 +17,25 @@ const chain = () => ({ ...defaultChain(), limiter: { ...defaultChain().limiter, 
 const file = { name: 'Private Song Title (final).wav' };
 const track = { name: file.name, sampleRate: RATE, channels: 2, duration: 3 };
 
-function contextFor({ withAnalysis = false, withMeasurement = false, params = chain(), samples = [tones({ 250: 2 }), tones({ 250: 2 })], mediaId = 'm1', projectId = 'p1', loaded = true, stemCount = 0 } = {}) {
-  const revision = chainRevision(params);
+// Analysis and render are the slow part, so they run only when a test needs a measurement, and the
+// default signal through the default chain is measured once.
+let defaultReport = null;
+const measureReport = (params, samples) => {
   const original = analyze(samples, RATE);
-  const report = { original, processed: analyze(renderChain(params, samples, RATE).channels, RATE), sampleRate: RATE };
+  return { original, processed: analyze(renderChain(params, samples, RATE).channels, RATE), sampleRate: RATE };
+};
+function contextFor({ withAnalysis = false, withMeasurement = false, params, samples, mediaId = 'm1', projectId = 'p1', loaded = true, stemCount = 0 } = {}) {
+  const custom = Boolean(params || samples);
+  params ??= chain();
+  const revision = chainRevision(params);
+  let report = null;
+  if (withAnalysis || withMeasurement) {
+    if (custom) report = measureReport(params, samples ?? [tones({ 250: 2 }), tones({ 250: 2 })]);
+    else report = defaultReport ??= measureReport(params, [tones({ 250: 2 }), tones({ 250: 2 })]);
+  }
   return buildChatContext({
     track: loaded ? track : null, file: loaded ? file : null,
-    analysis: withAnalysis ? { file, report: original } : null,
+    analysis: withAnalysis ? { file, report: report.original } : null,
     measurement: withMeasurement ? { mediaId, revision, report } : null,
     chainParams: params, chainRevision: revision, projectId, mediaId: loaded ? mediaId : null, stemCount,
   });
