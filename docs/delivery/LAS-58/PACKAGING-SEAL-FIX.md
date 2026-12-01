@@ -6,7 +6,8 @@ The development DMG from run 44881347579 (PR #120 head 288f42f6) would not open.
 The installed SHA was not independently verified.
 
 ## Root cause
-**Hypothesis, to be confirmed by the PR #126 Apple CI evidence below.**
+**Confirmed on macOS CI** ([run 46572854438](https://github.com/genstek/MPS-Audio-Studio/actions/runs/46572854438),
+head `e68e7253`, macOS 15 runner, Xcode 16.4). See Evidence below.
 
 - The CI build uses `CODE_SIGNING_ALLOWED=NO`.
 - On arm64 the linker still writes an ad-hoc ("linker-signed") signature into each Mach-O. Xcode creates no bundle
@@ -40,7 +41,32 @@ raw Xcode output before sealing. Its output is in the job log and in `SIGNATURE-
 - Sandbox entitlements under ad-hoc signing have not been checked on Ventura hardware.
 - Owner MacBook QA (Apple Silicon and Intel Ventura) is still **PENDING**.
 
+## Second defect found by the new checks: the CI app was arm64 only
+The same run showed that the CI app was **not universal**: `lipo` reported `Non-fat file ... architecture: arm64`, and
+`verify-dev-dmg.sh` failed with `FAIL: DMG app lacks x86_64 (has: arm64)`.
+
+- `xcodebuild -destination 'platform=macOS'` matched two "My Mac" destinations (arm64 and x86_64). xcodebuild used the
+  first one, and Xcode 16.4 compiled only `normal arm64`.
+- The old workflow never checked architectures, so the DMG was named "universal" without being universal. The
+  universal result in `BUILD-2026-11-02.md` was produced on macOS 14 with Xcode 15.4.
+- The DMG the owner installed (run 44881347579, macOS 15 runner) was probably arm64 only as well. This was not
+  checked. It did not matter on Apple Silicon, but such a build cannot run on the Intel Ventura QA Mac.
+- Fix: the Debug macOS build in CI and in `build-macos.sh` now uses `-destination 'generic/platform=macOS'` ("Any Mac"),
+  like the Release path already did. `AssetServerTests` still runs on the concrete destination.
+
 ## Evidence
 - Development environment: Linux. I ran `bash -n` and `shellcheck -S warning` on all changed scripts and parsed the
   workflow YAML. Nothing macOS-specific could run there.
-- macOS: Apple build validation for PR #126. The run link and results will be recorded here once it has finished.
+- macOS CI, [run 46572854438](https://github.com/genstek/MPS-Audio-Studio/actions/runs/46572854438) (head `e68e7253`):
+  - Raw Xcode output before sealing: no `Contents/_CodeSignature`. Main executable
+    `CodeDirectory ... flags=0x20002(adhoc,linker-signed)`, `Sealed Resources=none`, `Info.plist=not bound`.
+    `MPSMac.debug.dylib` and `__preview.dylib` are also only linker-signed. `codesign --verify --deep --strict`:
+    `code has no resources but signature indicates they must be present`. This is the owner's error, so the root
+    cause is reproduced from a clean checkout.
+  - After `seal-dev-app.sh`: two nested dylibs signed, then the bundle. `CodeDirectory flags=0x2(adhoc)`,
+    `Sealed Resources version=2 rules=13 files=11`, `valid on disk`, `satisfies its Designated Requirement`.
+  - `verify-dev-dmg.sh`: `hdiutil verify` VALID. Strict verification passed on the mounted app and on the copy taken
+    out of the image. It then failed on the architecture check (arm64 only, see above). This is correct
+    fail-closed behaviour: no `apple-development-builds` artifact was uploaded, only `apple-signature-diagnostics`.
+  - The launch smoke did not run in this run, because packaging failed first.
+- macOS CI after the universal fix: results will be recorded here once the run for the new head has finished.

@@ -26,10 +26,13 @@ jobs:
       - id: prepare
         run: bash scripts/apple/prepare.sh
       - run: npm run lint && npm run test:unit
-      - name: Unsigned macOS build
+      # generic/platform=macOS ("Any Mac") builds every ARCHS slice. A concrete 'platform=macOS'
+      # destination resolves to the runner's arm64 "My Mac" and, with Xcode 16, yields an arm64-only
+      # app (found by the LAS-58 DMG checks), which would not run on the Intel Ventura QA Mac.
+      - name: Unsigned macOS build (universal)
         id: mac
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: xcodebuild -project apple/MPSAudioStudio.xcodeproj -scheme MPSMac -configuration Debug -destination 'platform=macOS' -derivedDataPath apple/build CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project apple/MPSAudioStudio.xcodeproj -scheme MPSMac -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath apple/build CODE_SIGNING_ALLOWED=NO build
       - name: Local asset server tests
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: xcodebuild -project apple/MPSAudioStudio.xcodeproj -scheme AssetServerTests -destination 'platform=macOS' -derivedDataPath apple/test-build CODE_SIGNING_ALLOWED=NO test

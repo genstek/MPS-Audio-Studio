@@ -11,6 +11,6 @@ if [[ -n "${APPLE_TEAM_ID:-}" ]]; then
     DEVELOPMENT_TEAM="$APPLE_TEAM_ID" build
 else
   xcodebuild -project apple/MPSAudioStudio.xcodeproj -scheme MPSMac -configuration Debug \
-    -destination 'platform=macOS' -derivedDataPath apple/build CODE_SIGNING_ALLOWED=NO build
+    -destination 'generic/platform=macOS' -derivedDataPath apple/build CODE_SIGNING_ALLOWED=NO build
 fi
 echo 'Build only. Use package-macos.sh with a Developer ID identity for a distributable DMG.'
