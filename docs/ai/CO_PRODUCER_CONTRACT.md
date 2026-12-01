@@ -10,9 +10,11 @@ setting changes unless the user presses **Apply** on an EQ card.
 ## What the user gets
 
 - **AI Co-Producer** button in the masthead, in Classic and layouts A–D. It opens a non-modal drawer on the
-  right edge, over the studio. The drawer adds no page overflow and moves no control. It reads "AI" between
-  761 and 1000 px wide, so the one-row masthead (LAS-169) keeps its height. Its accessible name stays
-  "AI Co-Producer".
+  right edge, over the studio. The drawer sits below editor windows, menus and help popovers, adds no page
+  overflow and moves no control.
+- Between 761 and 1279 px the button reads "AI" (accessible name "AI Co-Producer"), and from 1001 to
+  1199 px the header tools use a compact spacing. Measured against `main` in Classic and A–D at 23 widths
+  × 3 heights, the page is never wider and the header never taller.
 - A multi-turn, session-local chat:
   - roles, timestamps and a pending stage ("Measuring this track with your current settings…");
   - Cancel, Retry, Clear chat, and **Wide** to widen the drawer;
@@ -151,9 +153,15 @@ The local mode passes through the same check, so it has no privileged path.
 - **Late answers.** An answer that arrives after a cancel or a context change is dropped. No stale answer
   can reach a new project or track.
 - **Closing the panel** ends any A/B. Nothing keeps sounding from a hidden panel. The conversation is kept.
+  A pending answer keeps preparing and the button shows a dot; the user can cancel it after reopening.
 - **Preview ownership.** The chat previews under its own owner, `ai-chat-eq`, so it and the Suggestions
   panel (`ai-eq`) can never take over each other's preview. A reference preview or Compare reset ends the
   chat's A/B and its trim at once.
+- **Shared level-match trim.** The engine has one preview trim. The chat sets it only while its own A/B
+  runs, and closing or clearing the chat never resets it otherwise.
+- **Known limitation.** The Suggestions panel resets that trim when it opens or closes. If the user opens
+  or closes Suggestions during a chat A/B, the chat's level match is lost until Preview (B) is pressed
+  again. Making the trim aware of its owner is follow-up work (LAS-123).
 
 ## Privacy boundary
 

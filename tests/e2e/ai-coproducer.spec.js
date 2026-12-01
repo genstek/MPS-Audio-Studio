@@ -18,7 +18,7 @@ const wavOf = seconds => {
 };
 const WAV = wavOf(12);
 const PLAYING_WAV = wavOf(60); // keeps playing through a whole test, so the chain probe sees every settings change
-const LONG_WAV = wavOf(150); // long enough that its measurement is still running when the test interrupts it
+const LONG_WAV = wavOf(90); // long enough that its measurement is still running when the test interrupts it
 const LAYOUTS = ['classic', 'a', 'b', 'c', 'd'];
 
 const toggleOf = page => page.getByRole('button', { name: 'AI Co-Producer', exact: true });
@@ -30,9 +30,10 @@ const switcher = page => page.getByRole('combobox', { name: 'Studio Layout' });
 const cutsAt250 = params => params.eq.left.filter(b => b.enabled && b.frequency === 250 && b.gain < 0).map(b => b.gain);
 const fmt = (value, digits = 1) => value.toFixed(digits).replace('-', '−');
 
+// Decoding a long fixture can take several seconds on a CI runner, so loading waits up to 30 s.
 async function load(page, buffer = WAV, name = 'Private Song Final.wav') {
   await page.getByLabel('Import WAV').setInputFiles({ name, mimeType: 'audio/wav', buffer });
-  await expect(page.getByRole('region', { name: 'Transport', exact: true }).getByRole('status')).toHaveText('Ready');
+  await expect(page.getByRole('region', { name: 'Transport', exact: true }).getByRole('status')).toHaveText('Ready', { timeout: 30_000 });
 }
 // The output stage exists once playback has started; from then on every settings change (and every
 // preview) reaches the running chain as a message the probe records.
