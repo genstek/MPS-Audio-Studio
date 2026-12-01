@@ -37,21 +37,78 @@ jobs:
         id: ios
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: xcodebuild -project apple/MPSAudioStudio.xcodeproj -scheme MPSiOS -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath apple/ios-build CODE_SIGNING_ALLOWED=NO build
-      - name: Package development artifacts (not device installers)
-        id: package
-        if: ${{ !cancelled() && steps.mac.outcome == 'success' && steps.ios.outcome == 'success' }}
+      # LAS-58 / #124: the raw CODE_SIGNING_ALLOWED=NO output has no bundle seal, which macOS reports
+      # as "damaged". Record its state as evidence (never fails), then ad-hoc seal the staged copy
+      # after all resources are final and fail CI if the app, or the app inside the DMG, does not
+      # pass strict verification or does not launch. Ad-hoc is development-only: not Developer ID,
+      # not notarized (package-macos.sh stays the separate production path).
+      - name: Record raw build signature (evidence only)
+        if: ${{ !cancelled() && steps.mac.outcome == 'success' }}
         run: |
           mkdir -p artifacts/apple-ci
-          ditto -c -k --keepParent apple/build/Build/Products/Debug/MPSMac.app artifacts/apple-ci/MPSMac-unsigned.zip
-          mkdir -p artifacts/dmg-stage
-          ditto apple/build/Build/Products/Debug/MPSMac.app 'artifacts/dmg-stage/MPS Audio Studio.app'
+          bash scripts/apple/diagnose-app-signature.sh apple/build/Build/Products/Debug/MPSMac.app 'raw Xcode output (before sealing)' | tee artifacts/apple-ci/SIGNATURE-DIAGNOSTICS.txt
+      - name: Package development artifacts (ad-hoc sealed; not device installers)
+        id: package
+        if: ${{ !cancelled() && steps.mac.outcome == 'success' && steps.ios.outcome == 'success' }}
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/apple-ci artifacts/dmg-stage
+          short="${HEAD_SHA:0:12}"
+          app='artifacts/dmg-stage/MPS Audio Studio.app'
+          ditto apple/build/Build/Products/Debug/MPSMac.app "$app"
+          bash scripts/apple/seal-dev-app.sh "$app"
+          bash scripts/apple/diagnose-app-signature.sh "$app" 'staged copy (after sealing)' >> artifacts/apple-ci/SIGNATURE-DIAGNOSTICS.txt
+          ditto -c -k --keepParent "$app" "artifacts/apple-ci/MPSMac-dev-adhoc-$short.zip"
           ln -s /Applications artifacts/dmg-stage/Applications
-          hdiutil create -volname 'MPS Audio Studio Development' -srcfolder artifacts/dmg-stage -format UDZO artifacts/apple-ci/MPS-Audio-Studio-development-universal-unsigned.dmg
-          shasum -a 256 artifacts/apple-ci/*.dmg > artifacts/apple-ci/SHA256SUMS.txt
-          ditto -c -k --keepParent apple/ios-build/Build/Products/Debug-iphonesimulator/MPSiOS.app artifacts/apple-ci/MPSiOS-simulator-only.zip
-      - uses: actions/upload-artifact@v4
+          dmg="artifacts/apple-ci/MPS-Audio-Studio-development-universal-adhoc-$short.dmg"
+          hdiutil create -volname 'MPS Audio Studio Development' -srcfolder artifacts/dmg-stage -format UDZO "$dmg"
+          bash scripts/apple/verify-dev-dmg.sh "$dmg" artifacts/dmg-extracted
+          ditto -c -k --keepParent apple/ios-build/Build/Products/Debug-iphonesimulator/MPSiOS.app "artifacts/apple-ci/MPSiOS-simulator-only-$short.zip"
+      - name: Launch smoke (app copied out of the DMG)
+        id: smoke
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: bash scripts/apple/smoke-launch-app.sh 'artifacts/dmg-extracted/MPS Audio Studio.app' 90
+      - name: Checksums and provenance
+        id: provenance
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && steps.smoke.outcome == 'success' }}
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          app='artifacts/dmg-extracted/MPS Audio Studio.app'
+          exe="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")"
+          {
+            echo "build_type: DEBUG, AD-HOC SEALED (not Developer ID), DEVELOPMENT ONLY (not notarized; not for distribution)"
+            echo "source_head_sha: $HEAD_SHA"
+            echo "built_commit_sha: $GITHUB_SHA (for pull_request events this is the PR merge commit)"
+            echo "ref: $GITHUB_REF"
+            echo "event: $GITHUB_EVENT_NAME"
+            echo "workflow_run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (attempt $GITHUB_RUN_ATTEMPT)"
+            echo "built_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "host_macos: $(sw_vers -productVersion) ($(uname -m))"
+            echo "xcode: $(xcodebuild -version | tr '\n' ' ')"
+            echo "executable_archs: $(lipo -archs "$exe")"
+            for a in arm64 x86_64; do
+              echo "minos_$a: $(otool -arch "$a" -l "$exe" | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')"
+            done
+            echo "codesign: $(codesign -dvvv "$app" 2>&1 | grep -E '^(Signature|CodeDirectory|Sealed Resources)' | tr '\n' ' ')"
+            echo "verification: seal-dev-app.sh PASS; verify-dev-dmg.sh PASS; launch smoke PASS (process, loopback server, no crash report)"
+            echo "not verified here: Gatekeeper acceptance of a downloaded copy (not notarized), offline launch, UI/audio QA"
+          } > artifacts/apple-ci/PROVENANCE.txt
+          (cd artifacts/apple-ci && shasum -a 256 *.dmg *.zip > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
+          cat artifacts/apple-ci/PROVENANCE.txt artifacts/apple-ci/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.provenance.outcome == 'success' }}
         with:
           name: apple-development-builds
           path: artifacts/apple-ci/
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.provenance.outcome != 'success' }}
+        with:
+          name: apple-signature-diagnostics
+          path: artifacts/apple-ci/SIGNATURE-DIAGNOSTICS.txt
+          if-no-files-found: ignore
           retention-days: 14

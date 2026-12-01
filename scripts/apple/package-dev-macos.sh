@@ -42,8 +42,11 @@ test -f "$app/Contents/Resources/WebAssets/index.html" || test -d "$app/Contents
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 ditto "$app" "$stage/MPS Audio Studio.app"
+# Evidence: signature state of the raw Xcode output (expected to fail strict verification).
+bash scripts/apple/diagnose-app-signature.sh "$app" 'raw Xcode output (before sealing)' > "$out/SIGNATURE-DIAGNOSTICS.txt"
 # Seal the STAGED copy only after all resources are final, then verify strictly.
 bash scripts/apple/seal-dev-app.sh "$stage/MPS Audio Studio.app"
+bash scripts/apple/diagnose-app-signature.sh "$stage/MPS Audio Studio.app" 'staged copy (after sealing)' >> "$out/SIGNATURE-DIAGNOSTICS.txt"
 ln -s /Applications "$stage/Applications"
 hdiutil create -volname 'MPS Audio Studio DEV (ad-hoc)' -srcfolder "$stage" -ov -format UDZO "$out/$name.dmg"
 ditto -c -k --keepParent "$stage/MPS Audio Studio.app" "$out/$name-app.zip"
@@ -67,4 +70,4 @@ bash scripts/apple/verify-dev-dmg.sh "$out/$name.dmg"
 cat "$out/PROVENANCE.txt"
 echo "Output: $out"
 cat "$out/SHA256SUMS.txt"
-echo 'DEVELOPMENT BUILD ONLY: ad-hoc sealed, not notarized. Gatekeeper will warn; see docs/delivery/LAS-58/RELEASE-RUNBOOK.md.'
+echo 'DEVELOPMENT BUILD ONLY: ad-hoc sealed, not Developer ID signed, not notarized. See docs/delivery/LAS-58/RELEASE-RUNBOOK.md.'
