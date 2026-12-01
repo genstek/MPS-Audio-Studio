@@ -1,0 +1,62 @@
+/* LAS-120: AI Co-Producer. The masthead toggle opens a drawer fixed to the right edge, over the studio
+   (below editor windows, menus and help popovers, which the user opens on purpose):
+   it adds no page overflow and moves no control; the conversation scrolls inside it. */
+.coproducer-toggle { padding: 5px 12px; font-size: 13px; white-space: nowrap; border-color: #4f8f82; color: #bfeee4; }
+.coproducer-toggle[aria-expanded='true'] { background: #23413b; }
+.coproducer-busy { display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: #6fc3b2; vertical-align: middle; animation: ai-pulse 1s ease-in-out infinite alternate; }
+/* Near the 761 px desktop boundary the masthead has no room for the full label (LAS-169 keeps it to one
+   row); the button then reads "AI" and keeps its full accessible name. */
+@media (min-width: 761px) and (max-width: 1000px) { .coproducer-long { display: none; } }
+@keyframes ai-pulse { from { opacity: .3; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .coproducer-busy { animation: none; } }
+
+.ai-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 9; width: min(27rem, 100vw); margin: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: #161c21; border-left: 1px solid #52616c; box-shadow: -12px 0 40px #000a; color: #ecedf0; font-size: 13px; line-height: 1.35; overflow: hidden; }
+.ai-panel.is-wide { width: min(46rem, 100vw); }
+.ai-head { display: flex; align-items: center; gap: 8px; }
+.ai-title { display: grid; gap: 2px; justify-items: start; min-width: 0; }
+.ai-head h2 { font-size: 16px; }
+.ai-mode { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: #8fd8c8; border: 1px solid #2f5a52; border-radius: 4px; padding: 1px 6px; }
+.ai-head-tools { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.ai-provider-row { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; font-size: 12px; color: #aebac4; }
+.ai-provider-row select { font: inherit; background: #11161a; color: #ecedf0; border: 1px solid #52616c; border-radius: 4px; padding: 2px 4px; max-width: 100%; }
+.ai-context { overflow-wrap: anywhere; }
+.ai-log { flex: 1 1 auto; min-height: 5rem; overflow: auto; margin: 0; padding: 4px; list-style: none; display: grid; align-content: start; gap: 8px; border: 1px solid #2c353d; border-radius: 6px; background: #11161a; }
+.ai-message { padding: 6px 8px; border-radius: 6px; background: #1c2329; overflow-wrap: anywhere; min-width: 0; }
+.ai-message.is-user { background: #24303a; margin-left: 12%; }
+.ai-message.is-system { background: #2a2416; color: #f0d79a; font-size: 12px; }
+.ai-message.is-outdated { opacity: .78; }
+.ai-meta { font-size: 11px; color: #a7b2bc; margin-bottom: 3px; }
+.ai-role { font-weight: 650; color: #d9ba86; }
+.ai-message.is-user .ai-role { color: #bfeee4; }
+.ai-text { white-space: pre-wrap; }
+.ai-section { margin-top: 6px; }
+.ai-section h4 { margin: 0 0 3px; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: #a7b2bc; }
+.ai-section ul { margin: 0; padding-left: 16px; display: grid; gap: 3px; }
+.ai-section ul.ai-evidence { list-style: none; padding-left: 0; }
+.ai-evidence li { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; }
+.ai-ev-label { color: #c5ced6; }
+.ai-ev-value { font-variant-numeric: tabular-nums; }
+.ai-prov { font-size: 10px; color: #9aabb8; border: 1px solid #2c353d; border-radius: 3px; padding: 0 4px; }
+.ai-action { border: 1px solid #2c353d; border-radius: 6px; padding: 6px 8px; margin-top: 4px; display: grid; gap: 4px; }
+.ai-action.is-available { border-color: #6b5a33; }
+.ai-action h5 { margin: 0; font-size: 13px; display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; }
+.ai-action p { margin: 0; }
+.ai-action .proposal-buttons { gap: 4px; }
+.ai-action .proposal-buttons button { padding: 3px 8px; font-size: 12px; }
+.ai-limits summary, .ai-privacy summary { cursor: pointer; font-size: 11px; color: #a7b2bc; }
+.ai-limits ul { margin: 2px 0 0; padding-left: 16px; font-size: 11px; color: #a4afb8; }
+.ai-pending { color: #a7b2bc; font-style: italic; }
+.ai-failed { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: #f0c4c4; }
+.ai-empty p { color: #aebac4; }
+.ai-prompts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.ai-notice:empty { display: none; }
+.ai-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 6px; align-items: end; }
+.ai-composer textarea { font: inherit; resize: vertical; min-height: 2.6em; max-height: 10em; padding: 6px 8px; border-radius: 5px; border: 1px solid #52616c; background: #11161a; color: #ecedf0; }
+.ai-composer-buttons { display: flex; gap: 4px; }
+.ai-composer-buttons button { padding: 5px 12px; }
+.ai-hint { grid-column: 1 / -1; }
+.ai-privacy pre { max-height: 10rem; overflow: auto; margin: 4px 0 0; font-size: 10px; background: #11161a; border: 1px solid #2c353d; border-radius: 4px; padding: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-height: 520px) {
+  .ai-panel { gap: 4px; padding: 6px 10px; }
+  .ai-hint { display: none; }
+}

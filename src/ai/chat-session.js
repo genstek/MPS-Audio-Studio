@@ -16,6 +16,13 @@ const NOTICE = {
   media: 'The track changed. Earlier answers refer to the previous track and can no longer be applied.',
   stems: 'The stems changed. Earlier answers were made for the previous stems.',
 };
+// A track appearing or disappearing reads differently from one track replacing another.
+function noticeFor(change, previous, next) {
+  if (change !== 'media') return NOTICE[change];
+  if (!previous.mediaId) return 'A track was loaded. Earlier answers were made without it.';
+  if (!next.mediaId) return 'The track was removed. Earlier answers refer to it and can no longer be applied.';
+  return NOTICE.media;
+}
 const STALE = {
   project: 'Cancelled: the project changed while this answer was being prepared.',
   media: 'Cancelled: the track changed while this answer was being prepared.',
@@ -62,8 +69,9 @@ export function createChatSession({ respond, getEnv = () => ({}), now = () => Da
       messages = patched(messages, state.pending.messageId, { status: 'stale', error: STALE[change], stage: null });
     }
     messages = messages.map(m => (m.role === 'assistant' && !m.outdated && m.fingerprint !== fingerprint ? Object.freeze({ ...m, outdated: true, outdatedBy: change }) : m));
-    if (NOTICE[change] && messages.some(m => m.role !== 'system')) {
-      messages = capped([...messages, Object.freeze({ id: nextId('msg'), role: 'system', text: NOTICE[change], at: now() })]);
+    const notice = noticeFor(change, state.context, context);
+    if (notice && messages.some(m => m.role !== 'system')) {
+      messages = capped([...messages, Object.freeze({ id: nextId('msg'), role: 'system', text: notice, at: now() })]);
     }
     set({ messages, pending: null, context, fingerprint });
     return change;
