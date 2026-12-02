@@ -533,3 +533,32 @@ test('LAS-45: inspector knobs drive the real compressor, share undo, and survive
   await expect(page.getByTestId('dynamics-view')).toContainText('thr -18 dB');
   await expect(page.getByTestId('eq-view')).toBeVisible();
 });
+
+// LAS-128 (channel-strip integration): the strip's width control is the Stems dialog's width, one state.
+test('LAS-128: strip width control and the Stems dialog edit the same per-stem width in every layout', async ({ page }) => {
+  await page.goto('/');
+  await loadTone(page, 5);
+  const stems = await addStems(page);
+  await stems.getByRole('button', { name: 'Close stems' }).click();
+  for (const id of ['a', 'b', 'c', 'd']) {
+    await switcher(page).selectOption(id);
+    const bank = page.getByTestId('stem-strips');
+    const knob = bank.getByRole('slider', { name: 'Kick.wav width' });
+    const toggle = bank.getByRole('button', { name: 'Width on for Kick.wav (strip)' });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false'); // neutral: off by default
+    await expect(bank.getByRole('img', { name: /Kick\.wav width 100 \(unavailable\)/ })).toBeVisible(); // not adjustable while off
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(knob).toBeVisible();
+    await knob.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(knob).toHaveAttribute('aria-valuenow', '105');
+    await bank.getByRole('button', { name: 'Open Stems mixer' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Stem session' });
+    await expect(dialog.getByRole('button', { name: 'Width on for Kick.wav' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialog.getByRole('slider', { name: 'Width (%)' }).first()).toHaveValue('105');
+    await dialog.getByRole('button', { name: 'Reset width of Kick.wav' }).click();
+    await dialog.getByRole('button', { name: 'Close stems' }).click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  }
+});

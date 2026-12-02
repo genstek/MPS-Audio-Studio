@@ -190,6 +190,18 @@ export function StripBank({ layout, stems, track, onOpenStems, store, onStemsPla
               <>
                 <Knob label="Pan" ariaLabel={`${stem.name} pan`} value={(stem.pan ?? 0) * 100} min={-100} max={100} step={5} size={layout === 'b' ? 22 : 28} format={panText}
                   onChange={live ? value => store.act('setPan', stem.id, value / 100) : undefined} />
+                {stem.width && (
+                  <div className="kit-strip-width" role="group" aria-label={`${stem.name} stereo width`}>
+                    <Knob label="Wid" ariaLabel={`${stem.name} width`} value={stem.width.width * 100} min={0} max={200} step={5} size={layout === 'b' ? 22 : 28} unit="%" format={v => `${Math.round(v)}`}
+                      disabled={!live || !stem.widthApplies || !stem.width.enabled}
+                      onChange={live ? value => store.act('setWidth', stem.id, { width: value / 100 }) : undefined} />
+                    {live && (
+                      <button type="button" className={stem.width.enabled ? 'on' : ''} aria-pressed={stem.width.enabled} disabled={!stem.widthApplies}
+                        title={stem.widthApplies ? 'Per-stem stereo width (mono below the crossover set in the Stems mixer)' : 'Mono stem: no side signal'}
+                        aria-label={`Width on for ${stem.name} (strip)`} onClick={() => store.act('setWidth', stem.id, { enabled: !stem.width.enabled })}>W</button>
+                    )}
+                  </div>
+                )}
                 <div className="kit-strip-flags">
                   {live ? (
                     <>
@@ -213,7 +225,7 @@ export function StripBank({ layout, stems, track, onOpenStems, store, onStemsPla
         ))}
         <PlannedSlots count={slots - real.length} layout={layout} />
       </div>
-      <p className="kit-provenance bank-note" title="Strips are the real stems or the loaded track only. Faint outlines are planned positions with no signal and no controls.">Strips = real stems / loaded track only. Stem fader, pan, S and M are live and shared with the Stems mixer; the meter is the strip's own post-fader peak. Chain, offset and render stay in the Stems mixer.</p>
+      <p className="kit-provenance bank-note" title="Strips are the real stems or the loaded track only. Faint outlines are planned positions with no signal and no controls.">Strips = real stems / loaded track only. Stem fader, pan, width (W), S and M are live and shared with the Stems mixer; the meter is the strip's own post-fader peak. Chain, offset and render stay in the Stems mixer.</p>
     </section>
   );
 }
