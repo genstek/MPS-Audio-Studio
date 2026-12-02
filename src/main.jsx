@@ -7,6 +7,7 @@ import { MixerPanel } from './MixerPanel.jsx';
 import { ExportDialog } from './ExportDialog.jsx';
 import { ConvertDialog } from './ConvertDialog.jsx';
 import { SuggestionsPanel } from './SuggestionsPanel.jsx';
+import { AiCoProducer } from './AiCoProducer.jsx';
 import { ListenSwitch, LoudnessMatch } from './ListeningControls.jsx';
 import { useChainSettings } from './useChainSettings.js';
 import { ReferencesDialog } from './ReferencesDialog.jsx';
@@ -289,9 +290,10 @@ function App() {
             <p className="eyebrow">OUTPUT STAGE</p>
             <ListenSwitch value={listening} onChange={listen} disabled={!track} help="master.listen" />
             <SuggestionsPanel engine={engine} file={currentFile} chain={chain} projectId={project.project.id} sampleRate={track ? track.sampleRate : 48000} />
+            {/* Stable mount point for the AI Co-Producer chat (#107 / LAS-120) in every layout: the toggle sits
+                here and opens a full-height drawer. Local analysis only; it never changes settings. */}
+            <div data-slot="ai-coproducer" className="ai-slot"><AiCoProducer track={track} file={currentFile} analysis={analysis} chain={chain} projectId={project.project.id} stemCount={stemCount} /></div>
             <LoudnessMatch engine={engine} file={currentFile} params={chain.params} />
-            {/* Stable mount point for the AI Co-Producer chat (#107) in every layout; empty until it mounts. */}
-            <div data-slot="ai-coproducer" className="ai-slot" />
           </div>
           <div className="master-level">
             <MasterLevel value={masterDb} onChange={changeMaster} disabled={!playable} vertical={layout === 'b' || layout === 'c' || layout === 'd'}

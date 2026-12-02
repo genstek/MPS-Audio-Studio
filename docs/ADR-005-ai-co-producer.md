@@ -47,3 +47,7 @@ waveform upload.
 ## Limitations
 The reference ProposalPanel is wired to the coordinator; the new proposal session is not yet used
 by any UI. Wiring the session to a project/media id source is left to the UI issue.
+
+## Update (LAS-120 M1)
+A local-only chat UI now exists (`docs/ai/CO_PRODUCER_CONTRACT.md`). It shows EQ candidates read-only
+and hands them off to Suggestions for Preview, Apply and Undo. It calls no provider.

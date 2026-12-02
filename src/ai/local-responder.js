@@ -1,0 +1,200 @@
+import { CAPABILITIES, CASES, CHAT_SCHEMA, CHAT_VERSION, PROVIDERS, validateReply } from './chat-contract.js';
+import { buildSuggestions } from './suggestions.js';
+import { SUPPORTED_RATES } from '../dsp/resample.js';
+
+// LAS-120 (M1): the "Local analysis (no AI model)" responder. A bounded set of known intents, each
+// answered only from measurements the app made (Analyze report of the original, and the chat's own
+// original-vs-processed render) plus the capability registry. It never invents a number: a missing
+// measurement is reported as missing. It is deliberately not a general chatbot; unknown questions
+// get an honest "cannot answer locally" with the topics it does cover.
+
+// Ordered: the first intent whose keywords match wins. English and Russian keywords.
+const INTENTS = [
+  { id: 'providers', words: ['openai', 'chatgpt', 'gpt', 'claude', 'anthropic', 'gemini', 'grok', 'provider', 'model', 'llm', 'api key', 'нейросет', 'модел'] },
+  { id: 'unsupported', words: ['de-ess', 'deess', 'de ess', 'sibilan', 'dynamic eq', 'multiband', 'multi-band', 'automation', 'automate', 'деэссер', 'сибилян', 'динамическ', 'мультиполос', 'автоматизац'] },
+  { id: 'sample-rate', words: ['sample rate', 'samplerate', 'upsampl', 'resampl', '96k', '96 k', '48k', '44.1', '88.2', 'khz', 'bit depth', '24-bit', '24 bit', 'дискретизац', 'частота дискрет', 'апсемпл', 'бит'] },
+  { id: 'stereo', words: ['stereo', 'width', 'wide', 'widen', 'narrow', 'mono', 'correlation', 'phase', 'pan', 'side', 'стерео', 'ширин', 'шире', 'моно', 'фаз', 'панорам', 'корреляц'] },
+  { id: 'peaks', words: ['peak', 'clip', 'headroom', 'true peak', 'dbtp', 'ceiling', 'distort', 'пик', 'клип', 'перегруз', 'запас'] },
+  { id: 'loudness', words: ['loud', 'lufs', 'quiet', 'streaming', 'spotify', 'normali', 'lra', 'dynamic range', 'громк', 'тих', 'динамич'] },
+  { id: 'tonal', words: ['eq', 'equali', 'tonal', 'harsh', 'muddy', 'mud', 'boomy', 'boxy', 'bright', 'dark', 'thin', 'bass', 'treble', 'mids', 'dip', 'frequenc', 'spectrum', 'suggest', 'vocal', 'эквалайз', 'частот', 'резк', 'грязн', 'гул', 'бубн', 'ярк', 'тёмн', 'темн', 'бас', 'верх', 'середин', 'спектр', 'вокал'] },
+  { id: 'context', words: ['status', 'context', 'loaded', 'what do you see', 'what do you know', 'current track', 'session', 'статус', 'контекст', 'загруж'] },
+  { id: 'help', words: ['help', 'what can you', 'how do', 'how to', 'hello', 'hi', 'помощ', 'помоги', 'что умеешь', 'привет', 'как'] },
+];
+
+export function classifyIntent(text) {
+  const t = ` ${String(text ?? '').toLowerCase()} `;
+  for (const intent of INTENTS) {
+    if (intent.words.some(w => (w.length <= 3 && /^[a-z]+$/.test(w) ? new RegExp(`[^\\p{L}]${w}[^\\p{L}]`, 'u').test(t) : t.includes(w)))) return intent.id;
+  }
+  return 'unknown';
+}
+
+const fmt = (v, digits = 1) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(digits).replace('-', '−') : null);
+const khz = rate => `${rate / 1000} kHz`;
+
+function measuredRow(label, value, unit, source, algorithm, digits = 1) {
+  const shown = fmt(value, digits);
+  return shown === null ? null : { kind: 'measured', label, value: `${shown}${unit ? ` ${unit}` : ''}`, provenance: { source, algorithm, scope: 'whole file' } };
+}
+
+// Both measured versions that are fresh for this context: the original (Analyze dialog, or the chat
+// render's original) and the processed render through the committed chain.
+function sources(context) {
+  const out = [];
+  const original = context.analysis?.report ?? context.measurement?.report.original ?? null;
+  if (original) out.push({ source: 'original', algorithm: context.analysis?.algorithm ?? context.measurement.algorithm, report: original });
+  if (context.measurement?.report.processed) out.push({ source: 'processed', algorithm: context.measurement.algorithm, report: context.measurement.report.processed });
+  return out;
+}
+
+const notMeasured = context => ({
+  kind: 'unknown',
+  label: 'Not measured yet',
+  value: context.measurementStale
+    ? 'Your settings changed since the last measurement, so it no longer applies. Choose “Measure original vs processed” again.'
+    : 'Use Analyze on the track (original) or “Measure original vs processed” in this panel. I do not estimate values I have not measured.',
+});
+
+const noTrack = { kind: 'unknown', label: 'No track loaded', value: 'Import a WAV first. Without audio there is nothing to measure.' };
+
+function reply(intent, explanation, { evidence = [], actions = [], risks = [], unsupported = [], cases = [] } = {}, context) {
+  return validateReply({
+    schema: `${CHAT_SCHEMA}-reply`, version: CHAT_VERSION, provider: 'local', intent, explanation,
+    evidence: evidence.filter(Boolean), actions, risks, unsupported, cases,
+    context: { projectId: context.projectId, mediaId: context.mediaId, chainRevision: context.chainRevision },
+  });
+}
+
+const unsupportedItem = id => ({ capability: id, label: CAPABILITIES[id].label, status: `Planned · no processor available (${CAPABILITIES[id].planned})` });
+
+const handlers = {
+  help(context) {
+    return reply('help', 'I am the local analysis mode: I answer from measurements this app made on your device, and I say so when something is not measured or not supported. Ask about loudness, peaks, stereo/mono, tonal balance (EQ), sample rate, or what is loaded. No AI model is used and nothing leaves your device.', {
+      evidence: Object.entries(CAPABILITIES).filter(([, c]) => c.available).map(([, c]) => ({ kind: 'capability', label: c.label, value: c.where })),
+      unsupported: Object.entries(CAPABILITIES).filter(([, c]) => !c.available).map(([id]) => unsupportedItem(id)),
+    }, context);
+  },
+
+  context(context) {
+    const t = context.track;
+    const evidence = [t.loaded
+      ? { kind: 'measured', label: 'Track', value: `${fmt(t.durationSeconds)} s · ${t.channels === 1 ? 'mono' : t.channels === 2 ? 'stereo' : `${t.channels} channels`} · ${t.sampleRate.toLocaleString('en-US')} Hz decoded`, provenance: { source: 'original', algorithm: 'decoder', scope: 'whole file' } }
+      : noTrack,
+    { kind: 'capability', label: 'Stems loaded', value: String(context.stemCount) },
+    { kind: 'capability', label: 'Chain revision', value: context.chainRevision ?? '—' },
+    { kind: context.analysis ? 'capability' : 'unknown', label: 'Original analysis', value: context.analysis ? `Available (${context.analysis.algorithm})` : 'Not analyzed yet' },
+    { kind: context.measurement ? 'capability' : 'unknown', label: 'Processed measurement', value: context.measurement ? `Available for this chain revision (${context.measurement.algorithm})` : context.measurementStale ? 'Out of date: settings changed' : 'Not measured yet' }];
+    return reply('context', t.loaded ? 'This is what I know about the current session.' : 'No track is loaded, so I have no audio measurements.', { evidence }, context);
+  },
+
+  loudness(context) {
+    if (!context.track.loaded) return reply('loudness', 'I cannot report loudness without a track.', { evidence: [noTrack] }, context);
+    const rows = sources(context).flatMap(({ source, algorithm, report }) => [
+      measuredRow(`Integrated loudness (${source})`, report.loudness?.integratedLufs, 'LUFS', source, algorithm),
+      measuredRow(`Loudness range (${source})`, report.loudness?.rangeLu, 'LU', source, algorithm),
+      measuredRow(`Short-term max (${source})`, report.loudness?.shortTermMaxLufs, 'LUFS', source, algorithm),
+    ]).filter(Boolean);
+    if (!rows.length) return reply('loudness', 'Loudness has not been measured for this track and these settings yet.', { evidence: [notMeasured(context)] }, context);
+    return reply('loudness', 'Measured loudness (ITU-R BS.1770 / EBU R128 gating, whole file). MPS does not enforce a loudness target; many streaming services normalise playback, so louder is not automatically better. Use Match loudness to compare Original and Processed fairly.', {
+      evidence: rows,
+      risks: ['Raising loudness with the limiter reduces peak-to-loudness ratio and can audibly flatten transients.'],
+      cases: ['LISTENED-PREFERENCE'],
+    }, context);
+  },
+
+  peaks(context) {
+    if (!context.track.loaded) return reply('peaks', 'I cannot report peaks without a track.', { evidence: [noTrack] }, context);
+    const rows = sources(context).flatMap(({ source, algorithm, report }) => [
+      measuredRow(`True peak (${source})`, report.peaks?.truePeakDbtp, 'dBTP', source, algorithm, 2),
+      measuredRow(`Sample peak (${source})`, report.peaks?.samplePeakDbfs, 'dBFS', source, algorithm, 2),
+      typeof report.clipping?.clippedSamples === 'number' ? { kind: 'measured', label: `Clipped samples (${source})`, value: String(report.clipping.clippedSamples), provenance: { source, algorithm, scope: 'whole file' } } : null,
+    ]).filter(Boolean);
+    if (context.limiterCeilingDbtp !== null) rows.push({ kind: 'capability', label: 'Limiter ceiling (your setting)', value: `${fmt(context.limiterCeilingDbtp)} dBTP` });
+    if (!rows.some(r => r.kind === 'measured')) return reply('peaks', 'Peaks have not been measured for this track and these settings yet.', { evidence: [notMeasured(context), ...rows] }, context);
+    return reply('peaks', 'Measured peaks (true peak with oversampling, whole file).', { evidence: rows }, context);
+  },
+
+  stereo(context) {
+    const caveat = 'Whole-file correlation cannot show width or mono safety per band or per section; time-resolved stereo analysis is planned (LAS-122).';
+    if (!context.track.loaded) return reply('stereo', 'I cannot assess stereo without a track.', { evidence: [noTrack] }, context);
+    if (context.track.channels === 1) return reply('stereo', 'The track is mono, so there is no stereo image to measure.', { evidence: [{ kind: 'measured', label: 'Channels', value: '1 (mono)', provenance: { source: 'original', algorithm: 'decoder', scope: 'whole file' } }] }, context);
+    const rows = sources(context).flatMap(({ source, algorithm, report }) => (report.stereo ? [
+      measuredRow(`L/R correlation (${source})`, report.stereo.correlation, '', source, algorithm, 2),
+      measuredRow(`Loudness change when summed to mono (${source})`, report.stereo.monoLoudnessChangeDb, 'dB', source, algorithm),
+    ] : [])).filter(Boolean);
+    const unsupported = [unsupportedItem('master-width'), unsupportedItem('section-analysis')];
+    const actions = context.stemCount > 0 ? [{ capability: 'stem-width', executable: false, label: 'Per-stem width', detail: 'Widen chosen instruments per stem (crossover keeps bass narrow); keep lead vocal and bass centred. Manual control in the Stems mixer.' }] : [];
+    return reply('stereo', rows.length ? `Measured stereo (whole file). ${caveat}` : `Stereo has not been measured yet. ${caveat}`, {
+      evidence: rows.length ? rows : [notMeasured(context)],
+      actions, unsupported,
+      risks: ['Widening the whole mix also widens phase-sensitive synths and strings and can weaken the mono sum.'],
+      cases: ['POBUD-V5-STAGE', 'MAYAK-PAN'],
+    }, context);
+  },
+
+  tonal(context) {
+    if (!context.track.loaded) return reply('tonal', 'I cannot assess tonal balance without a track.', { evidence: [noTrack] }, context);
+    if (!context.measurement) {
+      return reply('tonal', 'For tonal balance I need the original-vs-processed measurement of your current settings (the same one Suggestions uses).', {
+        evidence: [notMeasured(context)], unsupported: [unsupportedItem('dynamic-eq'), unsupportedItem('section-analysis')], cases: ['MAYAK-3:08'],
+      }, context);
+    }
+    const items = buildSuggestions(context.measurement.report, { chain: context.chainParams, sampleRate: context.measurement.report.sampleRate ?? context.track.sampleRate, projectId: context.projectId, mediaId: context.mediaId });
+    const evidence = items.flatMap(item => item.evidence.map(value => ({ kind: 'measured', label: item.title, value, provenance: { source: item.provenance.measuredOn, algorithm: item.algorithm, scope: 'whole file' } })));
+    const actions = items.filter(item => item.kind === 'proposal').map(item => ({
+      capability: 'master-eq',
+      executable: false, // M1: read-only here; Preview/Apply/Undo run in Suggestions over the same validated proposal
+      label: item.title,
+      detail: item.supported ? item.reason : item.unsupportedReason,
+      filters: item.filters,
+      risk: item.risk,
+      supported: item.supported,
+      handoff: CAPABILITIES['master-eq'].where,
+    }));
+    const explanation = actions.length
+      ? 'The measurement found the following EQ candidates. They are read-only here: to hear B against your current A at matched level and to Apply or Undo, open Suggestions in the Master panel (same validated EQ proposal).'
+      : (items.find(i => i.kind === 'none')?.reason ?? items[0]?.unsupportedReason ?? 'No EQ candidate was found.');
+    return reply('tonal', explanation, {
+      evidence: evidence.length ? evidence : items.filter(i => i.unsupportedReason).map(i => ({ kind: 'unknown', label: i.title, value: i.unsupportedReason })),
+      actions,
+      risks: [items[0]?.limitations].filter(Boolean),
+      unsupported: [unsupportedItem('dynamic-eq'), unsupportedItem('section-analysis')],
+      cases: ['MAYAK-3:08', 'LISTENED-PREFERENCE'],
+    }, context);
+  },
+
+  'sample-rate'(context) {
+    const evidence = [context.track.loaded
+      ? { kind: 'measured', label: 'Decoded sample rate', value: `${context.track.sampleRate.toLocaleString('en-US')} Hz`, provenance: { source: 'original', algorithm: 'decoder', scope: 'whole file' } }
+      : noTrack,
+    { kind: 'capability', label: CAPABILITIES['export-resample'].label, value: CAPABILITIES['export-resample'].where }];
+    const up = context.track.loaded ? SUPPORTED_RATES.filter(r => r > context.track.sampleRate) : [];
+    return reply('sample-rate', `Export can convert the sample rate (${SUPPORTED_RATES.map(khz).join(', ')}). Converting up${up.length ? ` (e.g. to ${khz(up[up.length - 1])})` : ''} is a delivery-format choice: it adds no musical content above the original band limit. The export format is independent of creative processing.`, {
+      evidence, cases: ['POBUD-V5-96K'],
+    }, context);
+  },
+
+  unsupported(context) {
+    const ids = ['de-esser', 'dynamic-eq', 'multiband', 'automation'];
+    return reply('unsupported', 'That processor is not implemented in MPS yet, so I cannot offer it or pretend to apply it. Today the master chain has EQ, compressor, Space and limiter; per-stem width is in the Stems mixer.', {
+      unsupported: ids.map(unsupportedItem),
+      evidence: ['master-eq', 'master-compressor'].map(id => ({ kind: 'capability', label: CAPABILITIES[id].label, value: CAPABILITIES[id].where })),
+    }, context);
+  },
+
+  providers(context) {
+    return reply('providers', 'Only the local analysis mode is active. OpenAI, Claude, Gemini and Grok are not connected: no request is sent to them, no key is stored, and a consumer subscription does not grant API access. A later milestone (LAS-121) adds server-side adapters with a per-request preview of exactly what would be sent.', {
+      evidence: PROVIDERS.map(p => ({ kind: 'capability', label: p.label, value: p.status })),
+    }, context);
+  },
+
+  unknown(context) {
+    return reply('unknown', 'I cannot answer that in local analysis mode: I only cover a fixed set of measured topics and do not guess. Try asking about loudness, peaks, stereo/mono, tonal balance (EQ), sample rate, supported processors, or what is loaded.', {}, context);
+  },
+};
+
+export function respondLocally(text, context) {
+  return handlers[classifyIntent(text)](context);
+}
+
+export { CASES };

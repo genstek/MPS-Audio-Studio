@@ -513,3 +513,48 @@ dialog .file-picker { grid-area: auto; }
 .timeline-markers button[aria-pressed="true"] { outline: 2px solid #e0a43a; }
 .marker-time { font-variant-numeric: tabular-nums; color: #a7b2bc; margin-right: 6px; }
 .timeline-detail { margin-top: 8px; padding: 8px; border: 1px solid #52616c; border-radius: 6px; }
+
+/* AI Co-Producer chat drawer (LAS-120): fixed over the right edge, scrolls inside itself, never
+   widens the page. Local analysis only. */
+.coproducer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: min(440px, 100vw); display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 8px 0 0 8px; box-shadow: -8px 0 24px rgba(0, 0, 0, .45); overflow: hidden; font-size: 13px; }
+.coproducer button { padding: 5px 10px; font-size: 12px; }
+.coproducer-head { display: flex; align-items: center; gap: 8px; }
+.coproducer-head h2 { margin-right: auto; }
+.coproducer-close { font-size: 16px; line-height: 1; }
+.coproducer-provider label { display: flex; align-items: center; gap: 8px; }
+.coproducer-provider select { flex: 1; min-width: 0; font: inherit; background: #303a43; color: #f0f3f4; border: 1px solid #52616c; border-radius: 5px; padding: 3px 6px; }
+.coproducer-provider-status { margin-top: 3px; color: #a9d8b8; font-size: 12px; }
+.coproducer-provider-status.is-off { color: #e8b38d; }
+.coproducer-context { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; font-size: 12px; }
+.coproducer-context div { display: flex; gap: 4px; }
+.coproducer-context dt { color: #9aa7b1; }
+.coproducer-context dd { margin: 0; }
+.coproducer-measure { display: flex; align-items: center; gap: 8px; }
+.coproducer-log { flex: 1 1 auto; min-height: 60px; overflow-y: auto; margin: 0; padding: 6px; list-style: none; border: 1px solid #39434c; border-radius: 6px; display: flex; flex-direction: column; gap: 8px; }
+.coproducer-empty { color: #9aa7b1; }
+.coproducer-msg article { padding: 6px 8px; border-radius: 6px; background: #252e35; overflow-wrap: anywhere; }
+.coproducer-msg.is-user article { background: #2f3a2c; margin-left: 24px; }
+.coproducer-msg.is-stale article, .coproducer-msg.is-cancelled article { opacity: .7; }
+.coproducer-msg.is-error article { border: 1px solid #c56b5c; }
+.coproducer-msg header { font-size: 11px; color: #9aa7b1; margin-bottom: 3px; }
+.coproducer-msg header strong { color: #ecedf0; }
+.coproducer-text { white-space: pre-wrap; }
+.coproducer-reply ul { margin: 4px 0 0; padding-left: 16px; }
+.coproducer-reply .tag { font-size: 9px; letter-spacing: .5px; color: #d7af6c; }
+.coproducer-card { margin-top: 6px; padding: 6px 8px; border: 1px dashed #6b7a85; border-radius: 6px; }
+.coproducer-card h4 { margin: 0 0 3px; font-size: 13px; }
+.coproducer-card .risk, .coproducer-risks { color: #e8c58d; }
+.coproducer-unsupported { color: #b9c2c8; }
+.coproducer-cases { margin-top: 4px; font-size: 11px; color: #9aa7b1; }
+.coproducer-notice { font-size: 12px; color: #a9d8b8; }
+.coproducer-quick { display: flex; flex-wrap: wrap; gap: 4px; }
+.coproducer-quick button { padding: 3px 7px; font-size: 11px; }
+.coproducer-compose textarea { width: 100%; resize: vertical; min-height: 40px; max-height: 30dvh; font: inherit; background: #12171b; color: #ecedf0; border: 1px solid #52616c; border-radius: 5px; padding: 5px 7px; }
+.coproducer-actions { display: flex; gap: 6px; margin-top: 4px; }
+.coproducer .fine-print { font-size: 11px; color: #9aa7b1; }
+@media (max-height: 560px) {
+  .coproducer { gap: 5px; padding: 6px 10px; }
+  .coproducer-quick { display: none; }
+}
+.ai-slot { margin-top: 6px; }
+.coproducer-toggle { width: 100%; }
