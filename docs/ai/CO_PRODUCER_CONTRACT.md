@@ -25,7 +25,7 @@ Unknown fields are refused. So is any provider other than a connected one.
 ## Capability registry (truth table)
 | Capability | Available | Executable from chat in M1 |
 | --- | --- | --- |
-| Master EQ | yes | **no**: read-only card. Preview (B) / Current (A) / Apply / Reject / Undo stay in **Suggestions**, over the same validated `mps-ai-eq-proposal`. |
+| Master EQ | yes | Yes. Chat and Suggestions use validated EQ proposals and share a single preview slot. |
 | Compressor, Space, Limiter | yes | no (manual) |
 | Per-stem width (LAS-128) | yes | no (manual, Stems mixer) |
 | Export sample-rate conversion | yes | no (Export dialog) |
@@ -39,7 +39,8 @@ Unknown fields are refused. So is any provider other than a connected one.
   - a pending answer is cancelled and its late result is ignored;
   - earlier answers are marked "Out of date" and offer Retry;
   - replacing the file also cancels a running measurement.
-- The chat never calls `chain.replace`, `chain.update` or the preview coordinator. It changes no settings, history, dirty state or export.
+- Preview uses the shared audio preview slot and does not modify the chain. Apply commits one undo step. Old EQ cards cannot apply after the project, track or chain changes.
+- A timestamp or a marker from the original timeline can cue the playhead within the loaded track. Replacing the track invalidates older navigation buttons.
 
 ## Privacy boundary
 - The chat context holds opaque ids, the decoded format (rate, channels, duration) and measurement numbers. It never holds the file name, bytes or samples.
@@ -54,6 +55,6 @@ None. The drawer is part of the normal studio, like the other LAS features. In e
 
 ## Follow-ups (not in M1)
 - **LAS-121:** server-side provider adapters, with a per-request consent preview of `outboundPreview()`, timeouts, cancellation and cost/error handling. All provider output goes through `validateReply()` and `validateEqPayload()`.
-- **LAS-122:** time-resolved, per-section measurements and marker timecodes, so a finding can seek. M1 measures whole files only and has no seek-to-finding.
-- **LAS-119 / LAS-123:** executable EQ cards inside the chat, through the shared proposal session and preview coordinator, plus the QA matrix.
+- **LAS-122:** time-resolved, per-section measurements beyond the existing timeline.
+- **LAS-119 / LAS-123:** additional proposal capabilities and expanded QA coverage.
 - **M5:** new DSP processors (master width, de-esser, dynamic EQ, automation), each in its own PR.

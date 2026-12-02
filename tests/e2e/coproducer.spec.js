@@ -5,7 +5,7 @@ import { checkLayout } from './helpers/layout.js';
 
 // LAS-120 (M1): the AI Co-Producer chat drawer in every layout and size. Local analysis only: these
 // checks prove the UI, the truthful provider status, history, invalidation, and that the chat sends
-// nothing and changes no setting. They do not judge audio quality.
+// nothing and changes settings only through Apply. They do not judge audio quality.
 const RATE = 44100;
 const CENTRES = [31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 const tones = (seconds, hot = 250) => Float32Array.from({ length: RATE * seconds }, (_, i) => CENTRES
@@ -72,15 +72,13 @@ test('LAS-120: providers are shown as not connected and cannot be asked', async 
   await expect(log(page).getByRole('article', { name: /^Local analysis/ })).toContainText('Only the local analysis mode is active');
 });
 
-test('LAS-120: two questions about the same track, measured evidence, read-only EQ card, no setting changed; replacing the track marks answers stale', async ({ page }) => {
+test('LAS-120: two questions about the same track, measured evidence, EQ preview, apply, undo and seek; replacing the track marks answers stale', async ({ page }) => {
   test.setTimeout(120_000);
   await installChainProbe(page);
   await page.goto('/');
   const transport = page.getByRole('region', { name: 'Transport', exact: true });
   await page.getByLabel('Import WAV').setInputFiles({ name: 'private-name.wav', mimeType: 'audio/wav', buffer: wav(8) });
   await expect(transport.getByRole('status')).toHaveText('Ready');
-  const before = await lastChainParams(page);
-
   await toggle(page).click();
   await expect(drawer(page).getByLabel('Chat context')).toContainText('44,100 Hz · stereo · 8.0 s');
   await ask(page, 'How loud is it?');
@@ -95,8 +93,13 @@ test('LAS-120: two questions about the same track, measured evidence, read-only 
   await expect(second).toContainText('MEASURED · processed');
   const card = second.getByRole('region', { name: 'Suggestion: Low-mid build-up (250 Hz)' });
   await expect(card).toContainText('Bell 250 Hz, −3.0 dB, Q 1');
-  await expect(card).toContainText('read-only here');
-  await expect(card.getByRole('button')).toHaveCount(0); // no fake Apply
+  await card.getByRole('button', { name: 'Preview (B)' }).click();
+  await expect(card).toContainText('Level matched', { timeout: 60_000 });
+  await card.getByRole('button', { name: 'Current (A)' }).click();
+  await expect(card.getByRole('button', { name: 'Current (A)' })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await lastChainParams(page))?.eq.left.some(band => band.enabled)).toBe(false);
+  const before = await lastChainParams(page);
+  await card.getByRole('button', { name: 'End comparison' }).click();
   await expect(second).toContainText('MAYAK-3:08');
   // Nothing in the chat changed the chain.
   expect(await lastChainParams(page)).toEqual(before);
@@ -108,13 +111,24 @@ test('LAS-120: two questions about the same track, measured evidence, read-only 
   await toggle(page).click();
   await expect(answers).toHaveCount(2);
 
+  await card.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect.poll(async () => (await lastChainParams(page))?.eq.left.find(band => band.enabled && band.frequency === 250)?.gain).toBe(-3);
+  await card.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(() => lastChainParams(page)).toEqual(before);
+  await ask(page, 'Go to 0:03');
+  const jump = drawer(page).getByRole('button', { name: 'Go to 0:03' });
+  await jump.click();
+  await expect(transport.getByRole('timer', { name: 'Playback position' })).toHaveText('00:03.0 / 00:08.0');
+
   // Replacing the track makes earlier answers out of date and the measurement no longer applies.
   await page.getByLabel('Import WAV').setInputFiles({ name: 'other.wav', mimeType: 'audio/wav', buffer: wav(4, 4000) });
   await expect(transport.getByRole('status')).toHaveText('Ready');
   await expect(answers.nth(0)).toContainText('Out of date');
   await expect(answers.nth(1)).toContainText('Out of date');
   await expect(drawer(page).getByTestId('processed-state')).toHaveText('Not measured');
-  await expect(drawer(page).getByRole('button', { name: 'Retry' })).toHaveCount(2);
+  await expect(jump).toBeDisabled();
+  await expect(card.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+  await expect(drawer(page).getByRole('button', { name: 'Retry' })).toHaveCount(3);
 
   // Clear chat empties the history.
   await drawer(page).getByRole('button', { name: 'Clear chat' }).click();

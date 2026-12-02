@@ -292,7 +292,7 @@ function App() {
             <SuggestionsPanel engine={engine} file={currentFile} chain={chain} projectId={project.project.id} sampleRate={track ? track.sampleRate : 48000} />
             {/* Stable mount point for the AI Co-Producer chat (#107 / LAS-120) in every layout: the toggle sits
                 here and opens a full-height drawer. Local analysis only; it never changes settings. */}
-            <div data-slot="ai-coproducer" className="ai-slot"><AiCoProducer track={track} file={currentFile} analysis={analysis} chain={chain} projectId={project.project.id} stemCount={stemCount} /></div>
+            <div data-slot="ai-coproducer" className="ai-slot"><AiCoProducer engine={engine} onSeek={seek} track={track} file={currentFile} analysis={analysis} chain={chain} projectId={project.project.id} stemCount={stemCount} /></div>
             <LoudnessMatch engine={engine} file={currentFile} params={chain.params} />
           </div>
           <div className="master-level">

@@ -1,15 +1,18 @@
 import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { CAPABILITIES, CASES, PROVIDERS, buildChatContext, providerById } from './ai/chat-contract.js';
+import { CAPABILITIES, CASES, PROVIDERS, buildChatContext, contextKey, providerById } from './ai/chat-contract.js';
 import { createChatSession } from './ai/chat-session.js';
-import { respondLocally } from './ai/local-responder.js';
+import { classifyIntent, respondLocally } from './ai/local-responder.js';
+import { createCandidateAb } from './ai/candidate-ab.js';
+import { OWNERS } from './ai/preview-coordinator.js';
+import { createProposalSession } from './ai/proposal-session.js';
 import { chainRevision } from './ai/eq-proposal.js';
+import { startAnalysis } from './analysis-client.js';
 import { startRender } from './render-client.js';
 
 // LAS-120 (M1): AI Co-Producer chat drawer. Local analysis only: answers come from on-device
 // measurements and the capability registry, never from a model, and nothing is sent anywhere.
-// EQ candidates are read-only here; Preview / Apply / Undo stay in Suggestions, which owns the
-// validated proposal sessions and the preview slot. The chat never changes settings.
+// EQ changes require explicit Apply and use the same validated proposal path as Suggestions.
 
 // Opaque media identity for this panel (never the file name or bytes).
 const mediaIds = new WeakMap();
@@ -20,12 +23,32 @@ const mediaIdOf = file => {
   return mediaIds.get(file);
 };
 const time = at => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const QUICK = ['What is loaded?', 'How loud is it?', 'Any peaks or clipping?', 'Is the stereo image mono-safe?', 'Tonal balance — any EQ suggestions?', 'Should I export at 96 kHz?'];
+const QUICK = ['What is loaded?', 'How loud is it?', 'Any peaks or clipping?', 'Is the stereo image mono-safe?', 'Tonal balance — any EQ suggestions?', 'Should I export at 96 kHz?', 'Show timeline markers'];
 const STATUS_LABEL = { pending: 'Answering…', done: '', error: 'Error', cancelled: 'Cancelled', stale: 'Out of date — the track, project or settings changed' };
 
-export function AiCoProducer({ track, file, analysis, chain, projectId, stemCount }) {
+async function answerLocally(text, context, signal, file) {
+  if (classifyIntent(text) !== 'timeline' || !context.track.loaded || context.analysis?.report.timeline) {
+    return respondLocally(text, context);
+  }
+  const analysis = startAnalysis(file, () => {}, undefined, { timeline: { hopSeconds: 1 } });
+  signal.addEventListener('abort', analysis.cancel, { once: true });
+  try {
+    return respondLocally(text, { ...context, analysis: { report: await analysis.result } });
+  } finally {
+    signal.removeEventListener('abort', analysis.cancel);
+  }
+}
+
+export function AiCoProducer({ track, file, analysis, chain, projectId, stemCount, engine, onSeek }) {
   const [open, setOpen] = useState(false);
-  const [session] = useState(() => createChatSession({ responder: (text, context) => respondLocally(text, context) }));
+  const [source] = useState(() => {
+    let current = null;
+    return { get: () => current, set: next => { current = next; } };
+  });
+  useEffect(() => { source.set(file); }, [source, file]);
+  const [session] = useState(() => createChatSession({
+    responder: (text, context, { signal }) => answerLocally(text, context, signal, source.get()),
+  }));
   const chat = useSyncExternalStore(session.subscribe, session.getState);
   const [provider, setProvider] = useState('local');
   const [draft, setDraft] = useState('');
@@ -44,7 +67,62 @@ export function AiCoProducer({ track, file, analysis, chain, projectId, stemCoun
 
   // Context change (track replaced, project switched, settings edited) cancels pending work and
   // marks earlier answers stale.
-  const key = `${projectId ?? '-'}|${mediaId ?? '-'}|${revision}`;
+  const key = contextKey(context);
+  const [applied, setApplied] = useState(null);
+  const [ab] = useState(() => createCandidateAb({
+    coordinator: chain.previews,
+    owner: OWNERS.chat,
+    setTrim: db => engine.current?.setPreviewTrim(db, OWNERS.chat),
+    measureLevels(a, b, current) {
+      const jobs = [a, b].map(params => startRender(current, { mode: 'match', params }));
+      return {
+        result: Promise.all(jobs.map(job => job.result)).then(([x, y]) => ({ aLufs: x.report.processedLufs, bLufs: y.report.processedLufs })),
+        cancel: () => jobs.forEach(job => job.cancel()),
+      };
+    },
+    onError: setNotice,
+  }));
+  const compare = useSyncExternalStore(ab.subscribe, ab.getSnapshot);
+  useEffect(() => chain.previews.subscribe(holder => ab.holderChanged(holder)), [ab, chain.previews]);
+  useEffect(() => () => ab.end(), [ab, key]);
+
+  function runEq(action, apply) {
+    const proposal = createProposalSession(action.proposal, {
+      getChain: () => chain.params,
+      getContext: () => ({ projectId, mediaId, sampleRate: track.sampleRate }),
+      coordinator: chain.previews,
+      commit: chain.replace,
+      owner: OWNERS.chat,
+    });
+    try {
+      if (apply) {
+        ab.end();
+        const next = proposal.apply();
+        setApplied({ id: action.proposal.id, key: contextKey({ projectId, mediaId, chainRevision: chainRevision(next) }) });
+      } else {
+        ab.preview(action.proposal.id, proposal, chain.params, file);
+      }
+    } catch (error) {
+      setNotice(error.message);
+    }
+  }
+
+  function renderReply(message) {
+    const current = message.status === 'done' && message.contextKey === key;
+    return <Reply reply={message.reply} canSeek={current && Boolean(track)} onSeek={onSeek} controls={action => {
+      const comparing = compare?.key === action.proposal.id;
+      return <>
+        <button type="button" disabled={!current} aria-pressed={comparing && compare.side === 'B'} onClick={() => runEq(action, false)}>Preview (B)</button>
+        {comparing && <>
+          <button type="button" onClick={ab.showA} aria-pressed={compare.side === 'A'}>Current (A)</button>
+          <button type="button" onClick={ab.end}>End comparison</button>
+          <p role="status">{compare.level === 'measuring' ? 'Measuring loudness…' : compare.level === 'ready' ? 'Level matched' : 'Level match unavailable'}</p>
+        </>}
+        <button type="button" disabled={!current} onClick={() => runEq(action, true)}>Apply</button>
+        {applied?.id === action.proposal.id && applied.key === key && <button type="button" disabled={!chain.canUndo} onClick={() => { chain.undo(); setApplied(null); }}>Undo</button>}
+      </>;
+    }} />;
+  }
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (session.setContext(context)) setNotice('The track, project or settings changed; earlier answers are marked out of date.');
@@ -57,6 +135,7 @@ export function AiCoProducer({ track, file, analysis, chain, projectId, stemCoun
   useEffect(() => { if (open) input.current?.focus(); }, [open]);
 
   function close() {
+    ab.end();
     setOpen(false);
     toggle.current?.focus();
   }
@@ -129,7 +208,7 @@ export function AiCoProducer({ track, file, analysis, chain, projectId, stemCoun
           </div>
           <ol ref={log} className="coproducer-log" role="log" aria-label="Conversation" aria-live="polite" tabIndex={0}>
             {chat.messages.length === 0 && <li className="coproducer-empty">Ask about loudness, peaks, stereo, tonal balance or sample rate. Answers use only what this app measured on your device.</li>}
-            {chat.messages.map(m => <Message key={m.id} message={m} onRetry={() => session.retry(m.id, context, provider)} retryDisabled={busy || !selected.connected} />)}
+            {chat.messages.map(m => <Message key={m.id} message={m} renderReply={renderReply} onRetry={() => session.retry(m.id, context, provider)} retryDisabled={busy || !selected.connected} />)}
           </ol>
           {notice && <p className="coproducer-notice" role="status">{notice}</p>}
           <div className="coproducer-quick" role="group" aria-label="Suggested questions">
@@ -142,10 +221,10 @@ export function AiCoProducer({ track, file, analysis, chain, projectId, stemCoun
             <div className="coproducer-actions">
               <button type="submit" className="primary" disabled={busy || !draft.trim() || !selected.connected}>Send</button>
               {busy && <button type="button" onClick={() => session.cancel()}>Cancel</button>}
-              <button type="button" onClick={() => { session.clear(); setNotice('Chat cleared.'); input.current?.focus(); }} disabled={!chat.messages.length}>Clear chat</button>
+              <button type="button" onClick={() => { ab.end(); session.clear(); setNotice('Chat cleared.'); input.current?.focus(); }} disabled={!chat.messages.length}>Clear chat</button>
             </div>
           </form>
-          <p className="fine-print">Session only · nothing is sent or saved · the chat never changes your settings.</p>
+          <p className="fine-print">Session only · nothing is sent or saved.</p>
         </aside>,
         document.body,
       )}
@@ -153,14 +232,14 @@ export function AiCoProducer({ track, file, analysis, chain, projectId, stemCoun
   );
 }
 
-function Message({ message: m, onRetry, retryDisabled }) {
+function Message({ message: m, onRetry, retryDisabled, renderReply }) {
   const who = m.role === 'user' ? 'You' : 'Local analysis';
   return (
     <li className={`coproducer-msg is-${m.role} is-${m.status}`}>
       <article aria-label={`${who} ${time(m.at)}`}>
         <header><strong>{who}</strong> <time>{time(m.at)}</time>{STATUS_LABEL[m.status] && <span className="coproducer-state"> · {STATUS_LABEL[m.status]}</span>}</header>
         {m.status === 'pending' ? <p>Answering…</p> : <p className="coproducer-text">{m.text}</p>}
-        {m.reply && <Reply reply={m.reply} />}
+        {m.reply && renderReply(m)}
         {m.role === 'assistant' && ['error', 'cancelled', 'stale'].includes(m.status) && <button type="button" onClick={onRetry} disabled={retryDisabled}>Retry</button>}
       </article>
     </li>
@@ -168,23 +247,23 @@ function Message({ message: m, onRetry, retryDisabled }) {
 }
 
 const KIND = { measured: 'MEASURED', capability: 'APP', case: 'CASE', unknown: 'UNKNOWN' };
-function Reply({ reply }) {
+function Reply({ reply, canSeek, onSeek, controls }) {
   return (
     <div className="coproducer-reply">
       {reply.evidence.length > 0 && (
         <ul className="coproducer-evidence" aria-label="Evidence">
           {reply.evidence.map((e, i) => (
-            <li key={i} data-kind={e.kind}><span className="tag">{KIND[e.kind]}{e.provenance ? ` · ${e.provenance.source}` : ''}</span> {e.label}: {e.value}{e.provenance?.algorithm && e.kind === 'measured' ? <small> ({e.provenance.algorithm}, {e.provenance.scope})</small> : null}</li>
+            <li key={i} data-kind={e.kind}><span className="tag">{KIND[e.kind]}{e.provenance ? ` · ${e.provenance.source}` : ''}</span> {e.label}: {e.value}{e.provenance?.algorithm && e.kind === 'measured' ? <small> ({e.provenance.algorithm}, {e.provenance.scope})</small> : null}{e.atSeconds !== undefined && <button type="button" disabled={!canSeek} onClick={() => onSeek(e.atSeconds)}>Go to {e.positionLabel ?? e.value}</button>}</li>
           ))}
         </ul>
       )}
       {reply.actions.map((a, i) => (
-        <section key={i} className="coproducer-card" aria-label={`Suggestion: ${a.label}`} data-executable="false">
-          <h4>{a.label} <span className="tag">{CAPABILITIES[a.capability].label} · read-only here</span></h4>
+        <section key={i} className="coproducer-card" aria-label={`Suggestion: ${a.label}`} data-executable={Boolean(a.executable)}>
+          <h4>{a.label} <span className="tag">{CAPABILITIES[a.capability].label}</span></h4>
           {a.filters?.map((f, j) => <p key={j}>Bell {f.frequency >= 1000 ? `${f.frequency / 1000} kHz` : `${f.frequency} Hz`}, {f.gain.toFixed(1).replace('-', '−')} dB, Q {f.q}</p>)}
           <p>{a.detail}</p>
           {a.risk && <p className="risk">Risk: {a.risk}</p>}
-          <p className="handoff">{a.supported === false ? 'Not offered for Apply.' : `To preview and apply: ${a.handoff ?? CAPABILITIES[a.capability].where}`}</p>
+          {a.executable ? controls(a) : <p className="handoff">Not offered for Apply.</p>}
         </section>
       ))}
       {reply.risks.length > 0 && <ul className="coproducer-risks" aria-label="Risks and limitations">{reply.risks.map((r, i) => <li key={i}>{r}</li>)}</ul>}

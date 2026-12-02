@@ -45,7 +45,7 @@ describe('intent classification is bounded and deterministic', () => {
   test.each([
     ['How loud is it?', 'loudness'], ['какая громкость', 'loudness'], ['Any clipping or true peak issues?', 'peaks'],
     ['Widen guitar/keys without moving vocal/bass', 'stereo'], ['Is it mono safe?', 'stereo'], ['reduce harsh vocal', 'tonal'],
-    ['inspect dip at 3:08', 'tonal'], ['prepare 96k/24bit export', 'sample-rate'], ['add a de-esser', 'unsupported'],
+    ['inspect dip at 3:08', 'position'], ['prepare 96k/24bit export', 'sample-rate'], ['add a de-esser', 'unsupported'],
     ['Can Claude listen to my mix?', 'providers'], ['What is loaded?', 'context'], ['help', 'help'], ['write me a poem', 'unknown'],
   ])('%s → %s', (text, intent) => expect(classifyIntent(text)).toBe(intent));
 });
@@ -75,12 +75,22 @@ describe('local responder only reports what was measured', () => {
     expect(reply.evidence.some(e => e.label === 'Integrated loudness (processed)' && e.provenance.source === 'processed')).toBe(true);
   });
 
-  test('tonal: EQ candidate from the same measurement as Suggestions, read-only, cases cited', () => {
+  test('tonal: EQ candidate from the same measurement as Suggestions, executable, cases cited', () => {
     const reply = respondLocally('Tonal balance — any EQ suggestions?', contextFor({ withMeasurement: true }));
     expect(reply.actions).toHaveLength(1);
-    expect(reply.actions[0]).toMatchObject({ capability: 'master-eq', executable: false, label: 'Low-mid build-up (250 Hz)', filters: [{ type: 'bell', frequency: 250, gain: -3, q: 1 }] });
+    expect(reply.actions[0]).toMatchObject({ capability: 'master-eq', executable: true, label: 'Low-mid build-up (250 Hz)', filters: [{ type: 'bell', frequency: 250, gain: -3, q: 1 }] });
     expect(reply.cases).toContain('MAYAK-3:08');
     expect(reply.unsupported.map(u => u.capability)).toContain('dynamic-eq');
+  });
+
+  test('Go to uses the requested time or a measured original marker', () => {
+    const context = contextFor();
+    const position = respondLocally('Go to 0:01', context);
+    expect(position.evidence[0]).toMatchObject({ value: '0:01', atSeconds: 1 });
+    expect(respondLocally('Go to 99:01', context).evidence).toEqual([]);
+    const timeline = { version: 'timeline-v1', markers: [{ start: 1.5, title: 'Marker', observation: 'Spectrum changed.' }] };
+    const markers = respondLocally('Show timeline markers', { ...context, analysis: { report: { timeline } } });
+    expect(markers.evidence[0]).toMatchObject({ atSeconds: 1.5, provenance: { source: 'original' } });
   });
 
   test('tonal without processed measurement asks for it', () => {

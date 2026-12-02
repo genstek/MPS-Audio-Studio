@@ -43,6 +43,7 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
   // Suggestion A/B trim (LAS-120): dB ≤ 0 on the processed path, on top of loudness matching. It is
   // kept apart from `match` so Match loudness and a suggestion comparison never overwrite each other.
   let previewTrimDb = 0;
+  let previewTrimOwner = null;
   const audibleMatch = () => (previewTrimDb ? { ...match, processedDb: match.processedDb + previewTrimDb } : match);
   const meterListeners = new Set();
   let offset = 0;
@@ -272,8 +273,11 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
     },
     // Extra processed-path trim in dB for a suggestion A/B (LAS-120). Values above 0 are refused as 0:
     // the comparison only ever turns the louder version down. 0 ends it.
-    setPreviewTrim(db) {
-      previewTrimDb = Number.isFinite(db) ? Math.min(0, db) : 0;
+    setPreviewTrim(db, owner = 'default') {
+      const trim = Number.isFinite(db) ? Math.min(0, db) : 0;
+      if (trim === 0 && previewTrimOwner !== owner) return;
+      previewTrimDb = trim;
+      previewTrimOwner = trim === 0 ? null : owner;
       if (!comparison) output?.setListening(listening, audibleMatch());
     },
     // Starts the comparison monitor: referenceBytes (a WAV's ArrayBuffer, decoded here), the mix

@@ -5,7 +5,7 @@ import { validateChain } from '../dsp/chain-params.js';
 // a second owner cannot take the slot while another holds it, and release always restores the
 // committed audio. Candidates are validated before they can be heard. It never touches the
 // committed settings or their undo history: `sink(params|null)` is the hook's preview setter.
-export const OWNERS = Object.freeze({ reference: 'reference-proposal', ai: 'ai-eq' });
+export const OWNERS = Object.freeze({ reference: 'reference-proposal', ai: 'ai-eq', chat: 'ai-chat-eq' });
 
 export class PreviewOwnershipError extends Error {
   constructor(message, holder) {

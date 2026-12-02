@@ -1,4 +1,5 @@
 import { SUPPORTED_RATES } from '../dsp/resample.js';
+import { validateEqPayload } from './eq-proposal.js';
 import { ANALYSIS_VERSION } from '../dsp/analysis.js';
 
 // LAS-120 (M1): versioned, provider-independent contract of the AI Co-Producer chat. In M1 only the
@@ -22,7 +23,7 @@ export const providerById = id => PROVIDERS.find(p => p.id === id) ?? null;
 // What the studio can and cannot actually do, so replies never offer a processor that does not exist.
 // `executable` = a validated proposal path with Preview / Apply / Undo exists in the app today.
 export const CAPABILITIES = Object.freeze({
-  'master-eq': { label: 'Master EQ (parametric, 24 bands per channel)', available: true, executable: true, where: 'Suggestions (Master panel): Measure and suggest → Preview (B) / Current (A) / Apply / Reject / Undo' },
+  'master-eq': { label: 'Master EQ (parametric, 24 bands per channel)', available: true, executable: true, where: 'AI Co-Producer or Suggestions in the Master panel' },
   'master-compressor': { label: 'Master compressor', available: true, executable: false, where: 'Mixer → Edit compressor (manual)' },
   'master-space': { label: 'Space (algorithmic reverb)', available: true, executable: false, where: 'Mixer → Edit space (manual)' },
   'master-limiter': { label: 'Master limiter (true-peak ceiling)', available: true, executable: false, where: 'Mixer → Edit limiter (manual)' },
@@ -121,12 +122,18 @@ export function validateReply(reply) {
   for (const field of ['evidence', 'actions', 'risks', 'unsupported', 'cases']) if (!Array.isArray(reply[field])) fail(`Reply ${field} must be a list.`);
   for (const e of reply.evidence) {
     if (!EVIDENCE_KINDS.includes(e.kind) || !isText(e.label, 200) || !isText(e.value, 400)) fail('Malformed evidence.');
+    if (e.atSeconds !== undefined && (!Number.isFinite(e.atSeconds) || e.atSeconds < 0)) fail('Invalid track position.');
     if (e.kind === 'measured' && !(e.provenance && ['original', 'processed'].includes(e.provenance.source) && isText(e.provenance.algorithm, 80))) fail('Measured evidence needs provenance.');
   }
   for (const a of reply.actions) {
     const capability = CAPABILITIES[a.capability];
     if (!capability) fail(`Unknown capability “${a.capability}”.`);
     if (a.executable && !capability.executable) fail(`${capability.label} has no validated apply path.`);
+    if (a.executable) {
+      if (!a.proposal?.base || typeof a.proposal.id !== 'string') fail('Executable EQ needs a proposal tied to the track and settings.');
+      const { schema, version, scope, edits, reason, limitations } = a.proposal;
+      validateEqPayload({ schema, version, scope, edits, reason, limitations });
+    }
   }
   for (const id of reply.cases) if (!CASES[id]) fail(`Unknown case “${id}”.`);
   return reply;

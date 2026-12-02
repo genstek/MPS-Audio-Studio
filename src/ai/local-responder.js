@@ -23,11 +23,15 @@ const INTENTS = [
 
 export function classifyIntent(text) {
   const t = ` ${String(text ?? '').toLowerCase()} `;
+  if (timestamp(t)) return 'position';
+  if (/\b(timeline|markers?)\b|таймлайн|маркер/.test(t)) return 'timeline';
   for (const intent of INTENTS) {
     if (intent.words.some(w => (w.length <= 3 && /^[a-z]+$/.test(w) ? new RegExp(`[^\\p{L}]${w}[^\\p{L}]`, 'u').test(t) : t.includes(w)))) return intent.id;
   }
   return 'unknown';
 }
+
+const timestamp = text => String(text).match(/(?:^|[^:\d])(\d{1,3}):([0-5]\d)(?![:\d])/);
 
 const fmt = (v, digits = 1) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(digits).replace('-', '−') : null);
 const khz = rate => `${rate / 1000} kHz`;
@@ -68,6 +72,31 @@ function reply(intent, explanation, { evidence = [], actions = [], risks = [], u
 const unsupportedItem = id => ({ capability: id, label: CAPABILITIES[id].label, status: `Planned · no processor available (${CAPABILITIES[id].planned})` });
 
 const handlers = {
+  timeline(context) {
+    const timeline = context.analysis?.report.timeline;
+    if (!context.track.loaded) return reply('timeline', 'Load a track to inspect timeline markers.', {}, context);
+    if (!timeline) return reply('timeline', 'The timeline could not be measured for this track.', {}, context);
+    const evidence = timeline.markers.slice(0, 8).map(marker => {
+      const seconds = Math.floor(marker.start);
+      return {
+        kind: 'measured', label: marker.title, value: marker.observation, atSeconds: marker.start,
+        positionLabel: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+        provenance: { source: 'original', algorithm: timeline.version, scope: 'timeline' },
+      };
+    });
+    return reply('timeline', evidence.length ? 'Use Go to to listen from a marker in the original track.' : 'The timeline found no markers.', { evidence }, context);
+  },
+  position(context, text) {
+    const [, minutes, seconds] = timestamp(text);
+    const atSeconds = Number(minutes) * 60 + Number(seconds);
+    const label = `${Number(minutes)}:${seconds}`;
+    if (!context.track.loaded || atSeconds > context.track.durationSeconds) {
+      return reply('position', 'That position is outside the loaded track.', {}, context);
+    }
+    return reply('position', `Use Go to ${label} to listen from the requested position.`, {
+      evidence: [{ kind: 'capability', label: 'Requested position', value: label, atSeconds }],
+    }, context);
+  },
   help(context) {
     return reply('help', 'I am the local analysis mode: I answer from measurements this app made on your device, and I say so when something is not measured or not supported. Ask about loudness, peaks, stereo/mono, tonal balance (EQ), sample rate, or what is loaded. No AI model is used and nothing leaves your device.', {
       evidence: Object.entries(CAPABILITIES).filter(([, c]) => c.available).map(([, c]) => ({ kind: 'capability', label: c.label, value: c.where })),
@@ -143,16 +172,16 @@ const handlers = {
     const evidence = items.flatMap(item => item.evidence.map(value => ({ kind: 'measured', label: item.title, value, provenance: { source: item.provenance.measuredOn, algorithm: item.algorithm, scope: 'whole file' } })));
     const actions = items.filter(item => item.kind === 'proposal').map(item => ({
       capability: 'master-eq',
-      executable: false, // M1: read-only here; Preview/Apply/Undo run in Suggestions over the same validated proposal
+      executable: Boolean(item.proposal),
+      proposal: item.proposal,
       label: item.title,
       detail: item.supported ? item.reason : item.unsupportedReason,
       filters: item.filters,
       risk: item.risk,
       supported: item.supported,
-      handoff: CAPABILITIES['master-eq'].where,
     }));
     const explanation = actions.length
-      ? 'The measurement found the following EQ candidates. They are read-only here: to hear B against your current A at matched level and to Apply or Undo, open Suggestions in the Master panel (same validated EQ proposal).'
+      ? 'The measurement found these EQ candidates. Preview a candidate before applying it.'
       : (items.find(i => i.kind === 'none')?.reason ?? items[0]?.unsupportedReason ?? 'No EQ candidate was found.');
     return reply('tonal', explanation, {
       evidence: evidence.length ? evidence : items.filter(i => i.unsupportedReason).map(i => ({ kind: 'unknown', label: i.title, value: i.unsupportedReason })),
@@ -194,7 +223,7 @@ const handlers = {
 };
 
 export function respondLocally(text, context) {
-  return handlers[classifyIntent(text)](context);
+  return handlers[classifyIntent(text)](context, text);
 }
 
 export { CASES };
