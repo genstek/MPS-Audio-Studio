@@ -372,7 +372,8 @@ test('LAS-120: the suggestion A/B trim adds to loudness matching, never boosts, 
   const { engine, file, stages } = setup();
   await engine.load(file);
   engine.setLoudnessMatch({ processedDb: -4, originalDb: 0 });
-  engine.setPreviewTrim(-1.5);
+  engine.setPreviewTrim(-1.5, 'chat');
+  engine.setPreviewTrim(0, 'suggestions');
   expect(stages[0].listening.at(-1)).toEqual(['processed', { processedDb: -5.5, originalDb: 0 }]);
   // Match loudness re-measures while comparing: the trim is kept on top of the new match.
   engine.setLoudnessMatch({ processedDb: -2, originalDb: 0 });
@@ -381,7 +382,7 @@ test('LAS-120: the suggestion A/B trim adds to loudness matching, never boosts, 
   expect(stages[0].listening.at(-1)).toEqual(['processed', { processedDb: -1.5, originalDb: 0 }]);
   // Ending the comparison leaves the newest match untouched.
   engine.setLoudnessMatch({ processedDb: -3, originalDb: 0 });
-  engine.setPreviewTrim(0);
+  engine.setPreviewTrim(0, 'chat');
   expect(stages[0].listening.at(-1)).toEqual(['processed', { processedDb: -3, originalDb: 0 }]);
   engine.setPreviewTrim(2); // a boost is refused
   engine.setPreviewTrim(Number.NaN);

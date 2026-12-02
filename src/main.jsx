@@ -7,6 +7,7 @@ import { MixerPanel } from './MixerPanel.jsx';
 import { ExportDialog } from './ExportDialog.jsx';
 import { ConvertDialog } from './ConvertDialog.jsx';
 import { SuggestionsPanel } from './SuggestionsPanel.jsx';
+import { AiCoProducer } from './AiCoProducer.jsx';
 import { ListenSwitch, LoudnessMatch } from './ListeningControls.jsx';
 import { useChainSettings } from './useChainSettings.js';
 import { ReferencesDialog } from './ReferencesDialog.jsx';
@@ -23,7 +24,6 @@ import { LayoutSwitcher } from './LayoutSwitcher.jsx';
 import { LayoutDock, MasterInstruments } from './LayoutDock.jsx';
 import { readLayout, writeLayout } from './studio-layout.js';
 import { createStemStore } from './stem-store.js';
-import { CoProducerPanel, CoProducerToggle, useCoProducer } from './AiCoProducer.jsx';
 
 // Master Level is a listening preference of this browser (LAS-68), kept across reloads when the
 // browser allows storage; it is not part of a project, a preset or an export.
@@ -178,15 +178,6 @@ function App() {
     setStatus('No audio loaded');
   }
   const project = useProject({ engine, chain, listening, listen, windows, setWindows, track, currentFile, stems, setStems, resetSession, loadTrack });
-  // AI Co-Producer (LAS-120): the conversation lives here, so closing the panel keeps it; the panel
-  // itself (and any A/B preview it runs) exists only while open.
-  const coProducer = useCoProducer({ file: currentFile, track, chain, projectId: project.project.id, projectName: project.project.name, stems, analysis });
-  const [coProducerOpen, setCoProducerOpen] = useState(false);
-  const coProducerToggle = useRef(null);
-  function closeCoProducer() {
-    setCoProducerOpen(false);
-    coProducerToggle.current?.focus();
-  }
 
   async function play() {
     setBusy('Starting playback…');
@@ -250,7 +241,6 @@ function App() {
           {/* Project save state (LAS-69); a polite live region, not a second role=status. */}
           <span className={`version project-status${project.dirty ? ' is-dirty' : ''}${project.phase === 'error' ? ' is-error' : ''}`} aria-live="polite" title={project.status}>{project.status}</span><HelpTip id="project.status" className="inline" />
           {project.missingCount > 0 && <button type="button" className="heading-button" onClick={project.openRelink}>{project.missingCount} audio file{project.missingCount > 1 ? 's' : ''} missing — Relink…</button>}
-          <CoProducerToggle open={coProducerOpen} onToggle={() => setCoProducerOpen(open => !open)} busy={coProducer.snapshot.pending !== null} buttonRef={coProducerToggle} />
           <WithHelp id="dialogs.references"><ReferencesDialog /></WithHelp><WithHelp id="dialogs.account"><AccountDialog currentFile={currentFile} /></WithHelp><HelpButton />
         </div>
       </header>
@@ -300,10 +290,10 @@ function App() {
             <p className="eyebrow">OUTPUT STAGE</p>
             <ListenSwitch value={listening} onChange={listen} disabled={!track} help="master.listen" />
             <SuggestionsPanel engine={engine} file={currentFile} chain={chain} projectId={project.project.id} sampleRate={track ? track.sampleRate : 48000} />
+            {/* Stable mount point for the AI Co-Producer chat (#107 / LAS-120) in every layout: the toggle sits
+                here and opens a full-height drawer. Local analysis only; it never changes settings. */}
+            <div data-slot="ai-coproducer" className="ai-slot"><AiCoProducer engine={engine} onSeek={seek} track={track} file={currentFile} analysis={analysis} chain={chain} projectId={project.project.id} stemCount={stemCount} /></div>
             <LoudnessMatch engine={engine} file={currentFile} params={chain.params} />
-            {/* Stable slot kept for layouts A–D (#107). The AI Co-Producer chat itself (LAS-120) opens as a
-                drawer from the masthead, so it is not confined to this small column. */}
-            <div data-slot="ai-coproducer" className="ai-slot" />
           </div>
           <div className="master-level">
             <MasterLevel value={masterDb} onChange={changeMaster} disabled={!playable} vertical={layout === 'b' || layout === 'c' || layout === 'd'}
@@ -314,7 +304,6 @@ function App() {
       </div>
 
       <MixerPanel layout={layout} skin={processorSkin} onSkin={setProcessorSkin} windows={windows} setWindows={setWindows} chain={chain} engine={engine} track={track} sampleRate={track ? track.sampleRate : 48000} listening={listening} onListen={listen} tools={<WithHelp id="mixer.stems"><StemsDialog engine={engine} store={stemStore} chain={chain} listening={listening} onListen={listen} onStemsPlay={monitorStarted} masterLevel={{ value: masterDb, onChange: changeMaster }} /></WithHelp>} />
-      {coProducerOpen && <CoProducerPanel coProducer={coProducer} chain={chain} engine={engine} file={currentFile} onSeek={seek} onClose={closeCoProducer} />}
       <HelpView />
       <NewProjectDialog open={project.newOpen} onCreate={project.create} onCancel={project.cancelNew} />
       <UnsavedDialog prompt={project.prompt} onChoose={project.answer} />

@@ -39,7 +39,7 @@ export function createCandidateAb({ coordinator, owner, setTrim, measureLevels, 
   // Plays B of `key`: session.preview(true) validates the candidate and refuses while another owner
   // holds the slot or the proposal is stale (it throws; nothing changes then). baseParams are the
   // committed settings (A) for the level measurement.
-  function preview(key, session, baseParams) {
+  function preview(key, session, baseParams, file) {
     const params = session.preview(true);
     if (state?.key === key) {
       state = { ...state, side: 'B' };
@@ -51,7 +51,7 @@ export function createCandidateAb({ coordinator, owner, setTrim, measureLevels, 
     state = { key, side: 'B', level: 'measuring', differenceDb: null };
     setTrim(0);
     emit();
-    const pending = measureLevels(baseParams, params);
+    const pending = measureLevels(baseParams, params, file);
     job = pending;
     pending.result.then(({ aLufs, bLufs }) => {
       if (job !== pending || state?.key !== key) return;

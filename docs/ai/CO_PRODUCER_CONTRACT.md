@@ -1,203 +1,60 @@
 # AI Co-Producer — M1 contract (LAS-120)
 
-Status: M1 of epic [LAS-118](https://genstek69.atlassian.net/browse/LAS-118). Builds on [ADR-005](../ADR-005-ai-co-producer.md)
-(EQ proposal contract, single-owner preview, proposal freshness) and on LAS-174 (Suggestions measure the processed chain).
-Tracking: GitHub issues #107 (spec) and #118 (re-dispatch).
-
-M1 is a working **local** conversation. No model is connected, nothing is sent over the network, and no
-setting changes unless the user presses **Apply** on an EQ card.
-
-## What the user gets
-
-- **AI Co-Producer** button in the masthead, in Classic and layouts A–D. It opens a non-modal drawer on the
-  right edge, over the studio. The drawer sits below editor windows, menus and help popovers, adds no page
-  overflow and moves no control.
-- Between 761 and 1279 px the button reads "AI" (accessible name "AI Co-Producer"), and from 1001 to
-  1199 px the header tools use a compact spacing. Measured against `main` in Classic and A–D at 23 widths
-  × 3 heights, the page is never wider and the header never taller.
-- A multi-turn, session-local chat:
-  - roles, timestamps and a pending stage ("Measuring this track with your current settings…");
-  - Cancel, Retry, Clear chat, and **Wide** to widen the drawer;
-  - Enter sends, Shift+Enter adds a line, Escape closes and returns focus to the button;
-  - example questions when the chat is empty.
-- Mode label **Local analysis (no AI model)**. The Provider selector lists OpenAI, Claude, Gemini and Grok as
-  *Not connected — integration in LAS-121*. Those options are disabled.
-- A context line: decoded sample rate, channels, duration, stem count, settings revision, and what has
-  been measured.
-- Replies with separate parts:
-  - **explanation**;
-  - **evidence**, each item with provenance: Original or Processed, sample rate, algorithm version. Time
-    markers carry a **Go to** button that seeks the player;
-  - **actions**;
-  - **risks and alternatives**;
-  - **not available yet**;
-  - **case references**;
-  - **limits**.
-- **EQ cards** (the only executable action): Preview (B), Current (A) at matched level, End comparison,
-  Apply as one undo step, Reject, and Undo after Apply.
-- **Privacy preview:** the checked request a provider *would* receive for the last message.
+Status: M1 of epic LAS-118 (#107, #118). The chat is local only. It uses no AI model, makes no network
+call and holds no key. It builds on ADR-005 (EQ proposal contract, preview coordinator, proposal
+session) and on LAS-174 (original-vs-processed measurement).
 
 ## Module boundaries
+| Module | Role |
+| --- | --- |
+| `src/ai/chat-contract.js` | `mps-ai-chat` v1. Provider registry, capability registry, case library, `buildChatContext()`, `contextKey()`, `outboundPreview()`, `validateReply()`. |
+| `src/ai/local-responder.js` | "Local analysis (no AI model)". Matches the question against a fixed list of intents (keyword tables) and answers each one from measurements and the capability registry. |
+| `src/ai/chat-session.js` | Chat history for this session only. One request at a time. Cancel, retry and clear. Changing the context invalidates the chat. |
+| `src/AiCoProducer.jsx` | Toggle in the Master panel's `ai-coproducer` slot, plus the full-height drawer: provider selector, context facts, "Measure original vs processed", conversation log, composer. |
 
-| Module | Role | React? |
+## Reply shape (`mps-ai-chat-reply` v1)
+Each reply holds these fields:
+- `explanation`: plain text.
+- `evidence[]`: each entry has a `kind` of `measured`, `capability`, `case` or `unknown`. A `measured` entry must carry `provenance { source: original|processed, algorithm, scope }`.
+- `actions[]`: each action has a `capability` id from the registry. It may set `executable: true` only for a capability that really has a validated apply path.
+- `risks[]`, `unsupported[]` (planned or not available), `cases[]` (case-library ids).
+- `context { projectId, mediaId, chainRevision }`.
+
+Unknown fields are refused. So is any provider other than a connected one.
+
+## Capability registry (truth table)
+| Capability | Available | Executable from chat in M1 |
 | --- | --- | --- |
-| `src/ai/chat-contract.js` | `mps-ai-chat` v1. Request builder (whitelisted context, file-name redaction, `findPrivateData`), response validator, provider list | no |
-| `src/ai/capabilities.js` | Capability registry `mps-ai-capabilities-1`: `executable`, `manual` or `planned` per processor | no |
-| `src/ai/case-library.js` | Case library `mps-cases-1`: real cases as reasoning patterns, each with a stated limitation and a source doc | no |
-| `src/ai/chat-context.js` | Context facts from app state, fingerprint (project, track, stems, settings), change detection | no |
-| `src/ai/local-responder.js` | Local mode: bounded topic table, deterministic answers, the provider that measures on demand (cancellable) | no |
-| `src/ai/chat-session.js` | Conversation state machine: send, cancel, retry, clear, invalidation, action outcomes | no |
-| `src/ai/candidate-ab.js` | Level-matched A/B of one EQ candidate over the shared preview slot | no |
-| `src/ai/media-id.js` | Opaque per-File media id (never the name or bytes) | no |
-| `src/AiCoProducer.jsx`, `src/ai-coproducer.css` | `useCoProducer` hook (session lives with the studio), toggle, drawer | yes |
+| Master EQ | yes | Yes. Chat and Suggestions use validated EQ proposals and share a single preview slot. |
+| Compressor, Space, Limiter | yes | no (manual) |
+| Per-stem width (LAS-128) | yes | no (manual, Stems mixer) |
+| Export sample-rate conversion | yes | no (Export dialog) |
+| Master width / M-S, de-esser, dynamic EQ, multiband, automation | **no** | shown as "Planned · no processor available" (M5) |
+| Per-section spectral and stereo analysis | **no** | planned (M3 / LAS-122) |
 
-Reused unchanged:
-
-- `eq-proposal.js` (validation, merge, guards);
-- `proposal-session.js` (freshness, one-step Apply);
-- `preview-coordinator.js` (gains the owner `chat: 'ai-chat-eq'`);
-- `suggestions.js` (`buildSuggestions`, A/B trim rules);
-- the render worker's `suggest` and `match` modes;
-- the analysis worker's timeline;
-- `readWavHeader`.
-
-`main.jsx` only mounts the hook, the toggle and the drawer. `SuggestionsPanel.jsx` is not modified.
-
-## Conversation contract (`mps-ai-chat` v1)
-
-**Request** (built by the app):
-
-```
-{ schema, version, kind: 'request', id, provider,
-  context: { projectId, mediaId, chainRevision, sampleRate, channels, durationSeconds, stemCount,
-             chain: { eq: { enabled, mode, activeBands }, compressor, limiter: { enabled, ceiling }, space },
-             measurements: { original, processed, timeline } },
-  history: [{ role, text }] (≤ 6, redacted), text (≤ 2000, redacted) }
-```
-
-- Context fields are copied from a whitelist; anything else is dropped.
-- File names (track and stems) that the user types are replaced by `[track]`, in the text and in the history.
-- `findPrivateData` refuses the request if binary data, a File/Blob, a function, a private key (`name`,
-  `file`, `path`, `samples`, …) or a file name remains.
-
-**Response** (untrusted, local or remote):
-
-```
-{ schema, version, kind: 'response', requestId, provider, intent,
-  context: { projectId, mediaId, chainRevision, sampleRate },
-  explanation, evidence[{ id, label, value, measuredOn, source, algorithm, sampleRate, atSeconds }],
-  actions[{ id, title, capability, status, detail, risk, filters, proposal }],
-  risks[], unsupported[{ capability, reason }], cases[caseId], limitations[] }
-```
-
-`validateChatResponse` refuses a response in any of these cases:
-
-- unknown fields, or text over the length limits;
-- an unknown topic, case or capability;
-- evidence without a known `measuredOn` or `source`;
-- another request id or another provider;
-- a context that is not the request's.
-
-It also enforces the capability registry:
-
-- An action is `available` only for an `executable` capability (today only `master-eq`), and it must
-  carry an EQ proposal.
-- That proposal is revalidated with `validateEqPayload`. Its base must equal the request's settings
-  revision, project and track.
-- `manual` and `planned` actions may not carry a proposal.
-
-The local mode passes through the same check, so it has no privileged path.
-
-## Capability registry (exact M1 support)
-
-| Capability | Status | In the chat |
-| --- | --- | --- |
-| Master parametric EQ | **executable** | Measured EQ proposals with Preview (B) / Current (A) at matched level, Apply (one undo step), Reject, Undo |
-| Compressor, Limiter, Space | manual | Explained; the user sets them in their editors (proposals → LAS-119) |
-| Per-stem width with protected bass | manual | Explained; set by hand in the Stems mixer (LAS-128 slice 1) |
-| Export sample rate / bit depth | manual | Explained; set in the Export dialog |
-| Master width / M/S, de-esser, dynamic EQ, section EQ/automation | planned | "Planned · no processor available", no Apply (M5 DSP) |
-| Automatic pan correction | planned | Never offered: an intentional pan is not a defect |
-| Per-stem measurements in chat | planned | LAS-122 |
-| External AI model replies | planned | LAS-121 |
-
-## Local mode
-
-- **Topics.** One topic per message, first match in a fixed table: overview, loudness, tonal balance,
-  stereo, sample rate, vocal, section/time, capabilities, unknown. The table includes a few Russian
-  stems. Out-of-scope requests such as lyrics, poems or jokes are declined.
-- **Measurements.** Only what the topic needs, only for the track and settings the request names, and
-  every measurement can be cancelled:
-  - the render worker's `suggest` render: original plus processed analysis (`mps-analysis-1`), cached
-    per track and settings revision;
-  - the timeline (`mps-timeline-1`), taken from the Analyze dialog when present;
-  - the WAV header, for the file's own sample rate and bit depth.
-- **Truthfulness.**
-  - Every number shown is the report's own number.
-  - Without a track, a measurement or a supported processor, the reply says so and recommends nothing.
-  - Silent audio (RMS below −70 dBFS) gets no recommendation.
-  - Whole-file correlation is never presented as proof of mono safety.
-  - Upsampling is never presented as adding content.
-- **Determinism.** The same question and measurements give the same answer. Proposal ids are random
-  opaque ids.
-
-## Freshness, cancel and stale answers
-
-- **What a reply is tied to.** Each reply records the context fingerprint: project, track, stem count and
-  settings revision.
-- **When the context changes:**
-  - a pending reply is aborted, including its worker job, and marked *stale* with the reason;
-  - every earlier reply is marked *outdated*, permanently, so its actions stay disabled even after an
-    Undo returns to the same revision;
-  - a project or track change adds a notice in the chat.
-- **Late answers.** An answer that arrives after a cancel or a context change is dropped. No stale answer
-  can reach a new project or track.
-- **Closing the panel** ends any A/B. Nothing keeps sounding from a hidden panel. The conversation is kept.
-  A pending answer keeps preparing and the button shows a dot; the user can cancel it after reopening.
-- **Preview ownership.** The chat previews under its own owner, `ai-chat-eq`, so it and the Suggestions
-  panel (`ai-eq`) can never take over each other's preview. A reference preview or Compare reset ends the
-  chat's A/B and its trim at once.
-- **Shared level-match trim.** The engine has one preview trim. The chat sets it only while its own A/B
-  runs, and closing or clearing the chat never resets it otherwise.
-- **Known limitation.** The Suggestions panel resets that trim when it opens or closes. If the user opens
-  or closes Suggestions during a chat A/B, the chat's level match is lost until Preview (B) is pressed
-  again. Making the trim aware of its owner is follow-up work (LAS-123).
+## Evidence and invalidation
+- **Original:** comes from the Analyze dialog's report, and only when that report is for the current file.
+- **Processed:** comes from the chat's own `startRender(file, { mode: 'suggest' })`, the same render and analysis as Suggestions (LAS-174). It is valid only for the media id and chain revision it was measured on. If the settings change, it shows as "Out of date" and is not used.
+- **Context key:** `projectId|mediaId|chainRevision`. When it changes:
+  - a pending answer is cancelled and its late result is ignored;
+  - earlier answers are marked "Out of date" and offer Retry;
+  - replacing the file also cancels a running measurement.
+- Preview uses the shared audio preview slot and does not modify the chain. Apply commits one undo step. Old EQ cards cannot apply after the project, track or chain changes.
+- A timestamp or a marker from the original timeline can cue the playhead within the loaded track. Replacing the track invalidates older navigation buttons.
 
 ## Privacy boundary
+- The chat context holds opaque ids, the decoded format (rate, channels, duration) and measurement numbers. It never holds the file name, bytes or samples.
+- `outboundPreview()` is the only shape a future adapter may receive. It holds the typed text, rounded metrics and capability flags, and no chain body. M1 builds it only for tests and for the future consent screen. Nothing sends it.
+- History lives in memory for this session only. Clear chat empties it. Nothing goes to `localStorage`, the project file or the server.
 
-- Raw audio, stems, file bytes and file names are never part of a request.
-- Nothing is sent anywhere in M1. The test suite checks that no request leaves `127.0.0.1` during a
-  conversation.
-- The conversation lives only in memory: not in localStorage, the project file or a log. **Clear chat**
-  removes it.
-- No secrets exist in the frontend, the repository or the project files.
-- Future providers (LAS-121):
-  - they will receive only the checked request;
-  - the user must preview and consent per request before anything is sent;
-  - keys stay server-side.
+## Providers
+OpenAI, Claude, Gemini and Grok are listed as "Not connected — integration in LAS-121", and Send is disabled while one of them is selected. No client-side API calls are made. A paid consumer subscription is not assumed to grant API access.
 
 ## Feature flags
+None. The drawer is part of the normal studio, like the other LAS features. In every layout, the toggle sits in the Master panel's `data-slot="ai-coproducer"` mount point. That panel scrolls, so the toggle cannot widen the page or the header. The drawer opens as a full-height overlay on the right edge.
 
-None. The feature is local, read-only until Apply, and has no network path. External providers are
-disabled in the selector, and `chat-session` refuses to send to a provider that is not connected.
-
-## Follow-on work (not in M1)
-
-- **LAS-121 — providers.**
-  - Server-side adapters for OpenAI, Claude, Gemini and Grok, with models verified from official docs at
-    implementation time.
-  - Protected server-side secrets.
-  - Per-request consent showing the exact checked request.
-  - Timeouts, cancellation, rate and cost limits.
-  - Provider output through `validateChatResponse`.
-  - Mocked contract tests.
-- **LAS-122 — measurement context.**
-  - Section-aware, band-aware stereo and mono metrics.
-  - Per-stem measurements and source hash.
-  - Uncertainty and alternative interpretations.
-- **LAS-119 / LAS-123 — actions and QA.**
-  - Proposals for other existing modules (compressor, limiter, space) once each has a validated schema.
-  - A migration of `SuggestionsPanel` onto `candidate-ab.js` to remove the duplicated A/B logic.
-  - Long-session, Save/Reopen and native WKWebView checks.
-- **M5 — DSP PRs.** Master or band width and M/S, de-esser, dynamic EQ, section automation. Each needs its
-  own approved processor before the chat may offer it.
+## Follow-ups (not in M1)
+- **LAS-121:** server-side provider adapters, with a per-request consent preview of `outboundPreview()`, timeouts, cancellation and cost/error handling. All provider output goes through `validateReply()` and `validateEqPayload()`.
+- **LAS-122:** time-resolved, per-section measurements beyond the existing timeline.
+- **LAS-119 / LAS-123:** additional proposal capabilities and expanded QA coverage.
+- **M5:** new DSP processors (master width, de-esser, dynamic EQ, automation), each in its own PR.

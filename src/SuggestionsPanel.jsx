@@ -57,7 +57,7 @@ function SuggestionsBody({ engine, file, chain, projectId, sampleRate }) {
   useEffect(() => { chainRef.current = chain; compareRef.current = compare; projectRef.current = projectId; });
   const mediaId = mediaIdOf(file);
 
-  const setTrim = db => engineRef.current.current?.setPreviewTrim(db);
+  const setTrim = db => engineRef.current.current?.setPreviewTrim(db, OWNERS.ai);
   const cancelLevel = () => { levelJob.current?.cancel(); levelJob.current = null; };
   // Ends any A/B: stops its level measurement, removes the trim and frees the preview slot (the
   // comparison is cleared before the slot, so it is never seen as interrupted on the way out).
@@ -78,7 +78,7 @@ function SuggestionsBody({ engine, file, chain, projectId, sampleRate }) {
       levelJob.current?.cancel();
       levelJob.current = null;
       coordinator.release(OWNERS.ai);
-      target.current?.setPreviewTrim(0);
+      target.current?.setPreviewTrim(0, OWNERS.ai);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -89,7 +89,7 @@ function SuggestionsBody({ engine, file, chain, projectId, sampleRate }) {
   const interrupted = compare !== null && comparisonInterrupted(compare.side, chain.previewOwner, OWNERS.ai);
   const live = compare !== null && !interrupted;
   const trimDb = live && compare.level === 'ready' ? comparisonTrimDb(compare.side, compare.differenceDb) : 0;
-  useEffect(() => { engineRef.current.current?.setPreviewTrim(trimDb); }, [trimDb]);
+  useEffect(() => { engineRef.current.current?.setPreviewTrim(trimDb, OWNERS.ai); }, [trimDb]);
   useEffect(() => {
     if (!interrupted) return;
     levelJob.current?.cancel();
