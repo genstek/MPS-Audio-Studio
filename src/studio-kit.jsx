@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { BOUNDS } from './dsp/chain-params.js';
 
 // Presentational primitives shared by the studio layouts (LAS-45). They hold no audio state: they
@@ -11,11 +11,13 @@ const fmtDb = db => (db === -Infinity || db === null ? '−∞' : `${db > 0 ? '+
 // Rotary control. Interactive (role=slider: arrows, Page keys, Home/End, vertical drag) when
 // onChange is given; otherwise a read-only dial (role=img) that only shows a real value.
 export function Knob({ label, ariaLabel = label, value, min, max, step = 1, unit = '', digits = 0, onChange, disabled = false, size = 34, tone, format }) {
+  const drag = useRef(null);
   const t = clamp((value - min) / (max - min), 0, 1);
   const angle = -135 + t * 270;
   const interactive = Boolean(onChange) && !disabled;
   const text = format ? format(value) : `${value.toFixed(digits).replace('-', '−')}${unit ? ` ${unit}` : ''}`;
-  const set = next => onChange(Number(clamp(Math.round(next / step) * step, min, max).toFixed(4)));
+  const snap = next => Number(clamp(Math.round(next / step) * step, min, max).toFixed(4));
+  const set = next => onChange(snap(next));
   function key(event) {
     const delta = { ArrowUp: step, ArrowRight: step, ArrowDown: -step, ArrowLeft: -step, PageUp: step * 10, PageDown: -step * 10 }[event.key];
     if (delta !== undefined) { event.preventDefault(); set(value + delta); }
@@ -23,17 +25,23 @@ export function Knob({ label, ariaLabel = label, value, min, max, step = 1, unit
     else if (event.key === 'End') { event.preventDefault(); set(max); }
   }
   function down(event) {
-    const startY = event.clientY, start = value;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    const move = e => set(start + ((startY - e.clientY) / 150) * (max - min));
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    if (event.button !== 0 || drag.current) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { id: event.pointerId, y: event.clientY, start: value, last: value };
+  }
+  function move(event) {
+    const current = drag.current;
+    if (current?.id !== event.pointerId) return;
+    const next = snap(current.start + ((current.y - event.clientY) / 150) * (max - min));
+    if (next === current.last) return;
+    current.last = next;
+    onChange(next);
   }
   const rad = ((angle - 90) * Math.PI) / 180;
   const r = size / 2;
   const props = interactive
-    ? { role: 'slider', tabIndex: 0, 'aria-label': ariaLabel, 'aria-valuemin': min, 'aria-valuemax': max, 'aria-valuenow': value, 'aria-valuetext': text, onKeyDown: key, onPointerDown: down }
+    ? { role: 'slider', tabIndex: 0, 'aria-label': ariaLabel, 'aria-valuemin': min, 'aria-valuemax': max, 'aria-valuenow': value, 'aria-valuetext': text,
+      onKeyDown: key, onPointerDown: down, onPointerMove: move, onLostPointerCapture: () => { drag.current = null; } }
     : { role: 'img', 'aria-label': `${ariaLabel} ${text}${onChange ? ' (unavailable)' : ' (read-only)'}` };
   return (
     <span className={`kit-knob${interactive ? ' is-live' : ''}`} style={{ '--knob-size': `${size}px`, '--knob-tone': tone }}>
@@ -49,20 +57,42 @@ export function Knob({ label, ariaLabel = label, value, min, max, step = 1, unit
   );
 }
 
-// Upright fader. Live when onChange is given: a real range input turned upright (arrows, Page
-// keys, Home/End and drag all work, as on the master fader). Read-only otherwise: a depiction of a
-// real value, not focusable and not draggable.
+// The range provides keyboard and accessibility behavior. Pointer input follows the full visible
+// rail in CSS pixels, independent of native range thumb geometry or transformed hit testing.
 const FADER_TICKS = [10, 6, 0, -6, -12, -24, -48];
 export function Fader({ value, min = -60, max = 10, step = 0.5, onChange, label, disabled = false, readOnlyNote = 'read-only' }) {
+  const drag = useRef(null);
   const pos = db => `${(1 - (clamp(db, min, max) - min) / (max - min)) * 100}%`;
   const interactive = Boolean(onChange) && !disabled;
+  function move(event) {
+    const current = drag.current;
+    if (current?.id !== event.pointerId) return;
+    const raw = min + (1 - (event.clientY - current.top) / current.height) * (max - min);
+    const next = clamp(min + Math.round((raw - min) / step) * step, min, max);
+    if (next === current.last) return;
+    current.last = next;
+    onChange(next);
+  }
+  function down(event) {
+    if (event.button !== 0 || drag.current) return;
+    event.preventDefault();
+    const input = event.currentTarget;
+    input.focus({ preventScroll: true });
+    input.setPointerCapture(event.pointerId);
+    const { top, height } = input.getBoundingClientRect();
+    const capY = top + Number.parseFloat(pos(value)) / 100 * height;
+    const grab = Math.abs(event.clientY - capY) <= 7 ? event.clientY - capY : 0;
+    drag.current = { id: event.pointerId, top: top + grab, height, last: value };
+    move(event);
+  }
   return (
     <span className="kit-fader" data-live={interactive}>
       <span className="kit-fader-scale" aria-hidden="true">{FADER_TICKS.filter(t => t >= min && t <= max).map(t => <span key={t} style={{ top: pos(t) }}>{t > 0 ? `+${t}` : String(t).replace('-', '−')}</span>)}</span>
       <span className="kit-fader-rail" role={interactive ? undefined : 'img'} aria-label={interactive ? undefined : `${label} ${fmtDb(value)} dB (${readOnlyNote})`}>
         <span className="kit-fader-cap" style={{ top: pos(value) }} aria-hidden="true" />
-        {interactive && <input type="range" className="kit-fader-input" aria-label={label} min={min} max={max} step={step} value={value}
-          aria-valuetext={`${fmtDb(value)} dB`} onChange={event => onChange(Number(event.target.value))} onDoubleClick={() => onChange(0)} />}
+        {interactive && <input type="range" className="kit-fader-input" aria-label={label} aria-orientation="vertical" min={min} max={max} step={step} value={value}
+          aria-valuetext={`${fmtDb(value)} dB`} onChange={event => onChange(Number(event.target.value))} onDoubleClick={() => onChange(0)}
+          onPointerDown={down} onPointerMove={move} onLostPointerCapture={() => { drag.current = null; }} />}
       </span>
     </span>
   );

@@ -333,6 +333,7 @@ dialog .file-picker { grid-area: auto; }
 .stems-dialog { width: min(980px, calc(100vw - 32px)); }
 .stems-dialog > .file-picker { display: inline-block; } /* a block box, so the notes below are not covered */
 .stems-master { display: inline-flex; align-items: center; gap: 6px; }
+.stem-overload { color: #f4ac91; font-size: 12px; }
 .stems-transport { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .stems-seek { display: flex; align-items: center; gap: 8px; font-size: 13px; flex: 1 1 220px; }
 .stems-seek input { flex: 1; min-width: 120px; }
