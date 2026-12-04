@@ -246,6 +246,15 @@ footer { letter-spacing: .3px; font-size: 10px; line-height: 1.6; }
 .param-field { display: grid; grid-template-columns: minmax(6rem, 9rem) minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; font-size: 13px; }
 .param-field label { color: #c5ced6; }
 .param-field input[type='range'] { width: 100%; min-width: 0; }
+/* Slim original MPS slider (presentation only; still the native range input, so keys/AT are unchanged).
+   Hardware-skin dials/faders (.hardware-param) keep their own rules in processor-design.css. */
+.param-field:not(.hardware-param) input[type='range'] { -webkit-appearance: none; appearance: none; height: 18px; background: transparent; cursor: pointer; }
+.param-field:not(.hardware-param) input[type='range']::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #39434c; }
+.param-field:not(.hardware-param) input[type='range']::-moz-range-track { height: 4px; border-radius: 2px; background: #39434c; }
+.param-field:not(.hardware-param) input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 16px; margin-top: -6px; border-radius: 3px; border: 1px solid #1a1f24; background: #d7dde2; }
+.param-field:not(.hardware-param) input[type='range']::-moz-range-thumb { width: 10px; height: 14px; border-radius: 3px; border: 1px solid #1a1f24; background: #d7dde2; }
+.param-field:not(.hardware-param) input[type='range']:focus-visible { outline: 2px solid #80d1e0; outline-offset: 2px; }
+.param-field:not(.hardware-param) input[type='range']:disabled { cursor: default; opacity: 0.5; }
 .param-number { display: inline-flex; align-items: center; gap: 4px; }
 .param-number input { width: 6.5rem; text-align: right; font-variant-numeric: tabular-nums; }
 .param-unit { min-width: 2.6rem; font-size: 12px; color: #a7b2bc; }
