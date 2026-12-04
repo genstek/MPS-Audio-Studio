@@ -164,3 +164,38 @@ test('LAS-120: Shift+Enter adds a new line; an edit of the settings marks the pr
   await expect(drawer(page).getByTestId('processed-state')).toHaveText('Out of date');
   await expect(log(page).getByRole('article', { name: /^Local analysis/ }).last()).toContainText('Out of date');
 });
+
+test('LAS-120: Reject ends the preview and leaves settings unchanged; a rejected card stays inert, and stale cards cannot be rejected', async ({ page }) => {
+  test.setTimeout(120_000);
+  await installChainProbe(page);
+  await page.goto('/');
+  const transport = page.getByRole('region', { name: 'Transport', exact: true });
+  await page.getByLabel('Import WAV').setInputFiles({ name: 't.wav', mimeType: 'audio/wav', buffer: wav(8) });
+  await expect(transport.getByRole('status')).toHaveText('Ready');
+  await toggle(page).click();
+  await drawer(page).getByRole('button', { name: 'Measure original vs processed' }).click();
+  await expect(drawer(page).getByTestId('processed-state')).toHaveText('Measured (this chain)', { timeout: 60_000 });
+  await ask(page, 'Tonal balance — any EQ suggestions?');
+  const card = log(page).getByRole('article', { name: /^Local analysis/ }).last().getByRole('region', { name: 'Suggestion: Low-mid build-up (250 Hz)' });
+  await expect(card.getByTestId('card-state')).toHaveText('Status: Proposed');
+  const before = await lastChainParams(page);
+  await card.getByRole('button', { name: 'Preview (B)' }).click();
+  await expect(card.getByTestId('card-state')).toHaveText('Status: Previewing');
+  await card.getByRole('button', { name: 'Reject' }).click();
+  await expect(card.getByTestId('card-state')).toHaveText('Status: Rejected');
+  await expect(card.getByRole('button', { name: 'End comparison' })).toHaveCount(0);
+  await expect(card.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+  await expect(card.getByRole('button', { name: 'Preview (B)' })).toBeDisabled();
+  await expect(card.getByRole('button', { name: 'Reject' })).toBeDisabled();
+  await expect(drawer(page)).toContainText('Your settings are unchanged.');
+  expect(await lastChainParams(page)).toEqual(before);
+
+  // A second proposal goes stale when the track is replaced; it can no longer be rejected or applied.
+  await ask(page, 'Tonal balance — any EQ suggestions?');
+  const second = log(page).getByRole('article', { name: /^Local analysis/ }).last().getByRole('region', { name: /^Suggestion: / }).first();
+  await page.getByLabel('Import WAV').setInputFiles({ name: 'other.wav', mimeType: 'audio/wav', buffer: wav(4, 4000) });
+  await expect(transport.getByRole('status')).toHaveText('Ready');
+  await expect(second.getByTestId('card-state')).toHaveText('Status: Out of date');
+  await expect(second.getByRole('button', { name: 'Reject' })).toBeDisabled();
+  await expect(second.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+});
