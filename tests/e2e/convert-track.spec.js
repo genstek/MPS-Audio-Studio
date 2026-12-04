@@ -44,3 +44,30 @@ test('LAS-127: Convert downsamples 96 kHz mono to 44.1 kHz / 16-bit and a settin
   await dialog.getByRole('radio', { name: '48 kHz' }).check();
   await expect(dialog.getByRole('link', { name: /^Save / })).toHaveCount(0);
 });
+
+test('LAS-127: Apply swaps the session track for the converted copy and Undo restores the original', async ({ page }) => {
+  const dialog = await openConvert(page, 'tone.wav', makeWav({ seconds: 2, channels: 2, sampleRate: 44100, dbfs: -12 }));
+  await expect(dialog.getByRole('button', { name: 'Undo conversion' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Convert', exact: true }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Conversion ready.', { timeout: 60_000 });
+  await dialog.getByRole('button', { name: 'Apply to track' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Applied: the session now uses the converted copy.');
+  await expect(dialog.getByText(/24-bit PCM WAV, 96,000 Hz, 2 ch, 192,000 samples per channel/).first()).toBeVisible();
+  await dialog.getByRole('button', { name: 'Undo conversion' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Undone: the original file is back.');
+  await expect(dialog.getByText(/16-bit PCM WAV, 44,100 Hz, 2 ch, 88,200 samples per channel/)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Undo conversion' })).toHaveCount(0);
+});
+
+test('LAS-127: chosen rate and bit depth persist across a reload', async ({ page }) => {
+  let dialog = await openConvert(page, 'wide.wav', makeWav({ seconds: 1, channels: 1, sampleRate: 96000, dbfs: -12 }));
+  await dialog.getByRole('radio', { name: '48 kHz' }).check();
+  await dialog.getByRole('radio', { name: /16-bit PCM/ }).check();
+  await page.reload();
+  await page.getByLabel('Import WAV').setInputFiles({ name: 'wide.wav', mimeType: 'audio/wav', buffer: makeWav({ seconds: 1, channels: 1, sampleRate: 96000, dbfs: -12 }) });
+  await expect(page.getByRole('region', { name: 'Transport', exact: true }).getByRole('status')).toHaveText('Ready');
+  await page.getByRole('button', { name: 'Convert', exact: true }).click();
+  dialog = page.getByRole('dialog', { name: 'Convert / Resample track' });
+  await expect(dialog.getByRole('radio', { name: '48 kHz' })).toBeChecked();
+  await expect(dialog.getByRole('radio', { name: /16-bit PCM/ })).toBeChecked();
+});

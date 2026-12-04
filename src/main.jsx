@@ -79,6 +79,8 @@ function App() {
   const setPosition = positionStore.set;
   // The imported File, kept only so a signed-in user can choose to save it (LAS-23).
   const [currentFile, setCurrentFile] = useState(null);
+  // LAS-127: Apply keeps the pre-conversion file here so Undo can restore it (memory only).
+  const [conversion, setConversion] = useState(null); // { original, applied }
   const engine = useRef(null);
   const importInput = useRef(null);
   // Master Level (LAS-68) and how many stems are loaded (the fader works for either).
@@ -151,6 +153,26 @@ function App() {
     }
   }
 
+  // LAS-127: swap the track for its converted copy; the original File stays for Undo.
+  async function applyConversion(converted) {
+    const original = conversion?.applied === currentFile ? conversion.original : currentFile;
+    try {
+      await loadTrack(converted);
+      setConversion({ original, applied: converted });
+    } catch (failure) {
+      if (failure.name !== 'SupersededError') setError(failure.message);
+    }
+  }
+  async function undoConversion() {
+    if (conversion?.applied !== currentFile) return;
+    try {
+      await loadTrack(conversion.original);
+      setConversion(null);
+    } catch (failure) {
+      if (failure.name !== 'SupersededError') setError(failure.message);
+    }
+  }
+
   async function importAudio(event) {
     const file = event.target.files[0];
     if (!file) return;
@@ -167,6 +189,7 @@ function App() {
 
   // New / Open project (LAS-60/69): the track and stems leave the session; files are not touched.
   function resetSession() {
+    setConversion(null);
     engine.current.stop();
     engine.current.unload();
     engine.current.clearStems();
@@ -221,6 +244,7 @@ function App() {
 
   // Takes the track out of the session; the file on the device is never touched (LAS-12).
   function removeTrack() {
+    setConversion(null);
     engine.current.unload();
     setTrack(null);
     setCurrentFile(null);
@@ -264,7 +288,7 @@ function App() {
 
       <div className="workspace">
         <section id="tracks-region" tabIndex={-1} className="tracks panel" aria-labelledby="tracks-title">
-          <div className="panel-heading"><h2 id="tracks-title">Tracks</h2><div className="heading-tools">{track && <><WithHelp id="tracks.analyze"><AnalysisDialog file={currentFile} onReport={setAnalysis} renderRate={track.sampleRate} onSeek={seek} onAudition={t => { seek(t); if (status !== 'Playing') play(); }} /></WithHelp><WithHelp id="tracks.compare"><CompareDialog engine={engine} file={currentFile} track={track} chain={chain} onMonitorStart={monitorStarted} /></WithHelp><WithHelp id="tracks.convert"><ConvertDialog file={currentFile} /></WithHelp><WithHelp id="tracks.remove"><button className="remove-track" onClick={removeTrack}>Remove track</button></WithHelp></>}<span className="badge">{track ? '01 TRACK' : '00 TRACKS'}</span></div></div>
+          <div className="panel-heading"><h2 id="tracks-title">Tracks</h2><div className="heading-tools">{track && <><WithHelp id="tracks.analyze"><AnalysisDialog file={currentFile} onReport={setAnalysis} renderRate={track.sampleRate} onSeek={seek} onAudition={t => { seek(t); if (status !== 'Playing') play(); }} /></WithHelp><WithHelp id="tracks.compare"><CompareDialog engine={engine} file={currentFile} track={track} chain={chain} onMonitorStart={monitorStarted} /></WithHelp><WithHelp id="tracks.convert"><ConvertDialog file={currentFile} conversion={conversion?.applied === currentFile ? conversion : null} onApply={applyConversion} onUndo={undoConversion} /></WithHelp><WithHelp id="tracks.remove"><button className="remove-track" onClick={removeTrack}>Remove track</button></WithHelp></>}<span className="badge">{track ? '01 TRACK' : '00 TRACKS'}</span></div></div>
           <div className="track-space">{track && layout === 'classic' && <PlayerDisplay engine={engine} store={meters} />}<div className="track-content">
             <span className="audio-icon" aria-hidden="true"><span>♫</span></span>
             <h3 title={track ? track.name : undefined}>{track ? track.name : 'Your session starts here'}</h3>
