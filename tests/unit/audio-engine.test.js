@@ -536,7 +536,7 @@ test('LAS-34: stems get their own stereo stage, follow the chain settings and th
   await engine.load(file);
   await engine.play();
   await engine.openStems();
-  expect(createOutput).toHaveBeenLastCalledWith(context, 2, expect.any(Object), 'monitor input');
+  expect(createOutput).toHaveBeenLastCalledWith(context, 2, expect.any(Object), 'monitor input', { protectPeaks: true });
   const stemStage = stages.at(-1);
   stemStage.analyser = { fftSize: 32, getFloatTimeDomainData: () => {} };
   const wav = makeWav({ seconds: 2, channels: 1, sampleRate: 48000 });
@@ -608,7 +608,7 @@ test('LAS-68: one monitor bus is made with the context; every output stage plays
   expect(createOutput).toHaveBeenLastCalledWith(context, 1, expect.any(Object), 'monitor input');
   stubNodes();
   await engine.openStems();
-  expect(createOutput).toHaveBeenLastCalledWith(context, 2, expect.any(Object), 'monitor input');
+  expect(createOutput).toHaveBeenLastCalledWith(context, 2, expect.any(Object), 'monitor input', { protectPeaks: true });
   expect(createMonitor).toHaveBeenCalledOnce();
   expect(engine.outputLevels()).toEqual({ left: { peak: 0.5 }, right: { peak: 0.25 } });
   expect(engine.outputAnalyser()).toBe('monitor spectrum');

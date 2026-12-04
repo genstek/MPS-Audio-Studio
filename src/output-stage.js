@@ -1,4 +1,5 @@
 import { createChainNode } from './dsp/chain-node.js';
+import { bypassChain } from './dsp/stem-render.js';
 
 // Playback output (LAS-28): every source feeds two paths that always run, so switching between
 // them keeps the playback position.
@@ -12,8 +13,16 @@ import { createChainNode } from './dsp/chain-node.js';
 export const RAMP_SECONDS = 0.02;
 
 // destination: where the stage's output goes; the engine passes its monitor bus (LAS-68).
-export async function createOutputStage(context, channelCount, params, destination = context.destination) {
+export async function createOutputStage(context, channelCount, params, destination = context.destination, { protectPeaks = false } = {}) {
   const chain = await createChainNode(context, params, channelCount);
+  // The stem sum can exceed full scale even when each channel is safe. Protect the live
+  // monitor in either listening mode, keeping the meter before protection and export untouched.
+  let protection;
+  if (protectPeaks) {
+    const safetyParams = bypassChain();
+    Object.assign(safetyParams.limiter, { enabled: true, ceiling: -0.1 });
+    protection = await createChainNode(context, safetyParams, channelCount);
+  }
   const delay = new DelayNode(context, { maxDelayTime: 1, delayTime: chain.latency / context.sampleRate, channelCount, channelCountMode: 'explicit' });
   const processed = new GainNode(context, { gain: 1 });
   const original = new GainNode(context, { gain: 0 });
@@ -24,7 +33,8 @@ export async function createOutputStage(context, channelCount, params, destinati
   processed.connect(analyser);
   original.connect(analyser);
   reference.connect(analyser);
-  analyser.connect(destination);
+  if (protection) analyser.connect(protection.node).connect(destination);
+  else analyser.connect(destination);
 
   const rampTo = (param, value) => {
     const now = context.currentTime;
@@ -41,7 +51,7 @@ export async function createOutputStage(context, channelCount, params, destinati
     analyser,
     setParams: next => chain.setParams(next),
     // Clears the chain's tail (reverb, limiter delay) after a track is removed or replaced (LAS-64).
-    reset: () => chain.reset(),
+    reset() { chain.reset(); protection?.reset(); },
     onMeters: listener => chain.onMeters(listener),
     // listening: 'processed' | 'original' | 'reference'; match: { processedDb, originalDb,
     // referenceDb } gains in dB (≤ 0).
@@ -52,7 +62,8 @@ export async function createOutputStage(context, channelCount, params, destinati
     },
     dispose() {
       for (const node of [chain.node, delay, processed, original, reference, analyser]) node.disconnect();
-      chain.onMeters(() => {});
+      protection?.node.disconnect();
+      chain.onMeters(null);
     },
   };
 }

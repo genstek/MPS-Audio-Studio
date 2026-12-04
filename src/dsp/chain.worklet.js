@@ -14,9 +14,11 @@ class ChainProcessor extends AudioWorkletProcessor {
     this.sinceMeter = 0;
     this.compressorPeak = 0;
     this.limiterPeak = 0;
+    this.sendMeters = false;
     this.port.onmessage = ({ data }) => {
       // LAS-64: clear every state (reverb tail, limiter delay) when the track is removed or replaced.
       if (data.type === 'reset') { this.chain.reset(); return; }
+      if (data.type === 'meters') { this.sendMeters = data.enabled; return; }
       if (data.type !== 'params') return;
       try {
         this.chain.setParams(data.params);
@@ -33,6 +35,7 @@ class ChainProcessor extends AudioWorkletProcessor {
     const output = outputs[0];
     const frames = output[0].length;
     this.chain.process(inputs[0], output, frames);
+    if (!this.sendMeters) return true;
     const { compressorGainReductionDb, limiterGainReductionDb } = this.chain.meters;
     this.compressorPeak = Math.max(this.compressorPeak, compressorGainReductionDb);
     this.limiterPeak = Math.max(this.limiterPeak, limiterGainReductionDb);
