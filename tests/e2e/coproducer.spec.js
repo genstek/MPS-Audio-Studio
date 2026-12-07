@@ -178,8 +178,14 @@ test('LAS-120: Reject ends the preview and leaves settings unchanged; a rejected
   await ask(page, 'Tonal balance — any EQ suggestions?');
   const card = log(page).getByRole('article', { name: /^Local analysis/ }).last().getByRole('region', { name: 'Suggestion: Low-mid build-up (250 Hz)' });
   await expect(card.getByTestId('card-state')).toHaveText('Status: Proposed');
+  // The chain only receives settings once a preview starts, so the baseline is the unchanged
+  // settings as the chain itself receives them while "Current (A)" is heard.
+  await card.getByRole('button', { name: 'Preview (B)' }).click();
+  await card.getByRole('button', { name: 'Current (A)' }).click();
+  await expect.poll(async () => (await lastChainParams(page))?.eq.left.some(band => band.enabled)).toBe(false);
   const before = await lastChainParams(page);
   await card.getByRole('button', { name: 'Preview (B)' }).click();
+  await expect.poll(async () => (await lastChainParams(page))?.eq.left.some(band => band.enabled && band.frequency === 250)).toBe(true);
   await expect(card.getByTestId('card-state')).toHaveText('Status: Previewing');
   await card.getByRole('button', { name: 'Reject' }).click();
   await expect(card.getByTestId('card-state')).toHaveText('Status: Rejected');
@@ -188,7 +194,7 @@ test('LAS-120: Reject ends the preview and leaves settings unchanged; a rejected
   await expect(card.getByRole('button', { name: 'Preview (B)' })).toBeDisabled();
   await expect(card.getByRole('button', { name: 'Reject' })).toBeDisabled();
   await expect(drawer(page)).toContainText('Your settings are unchanged.');
-  expect(await lastChainParams(page)).toEqual(before);
+  await expect.poll(() => lastChainParams(page)).toEqual(before);
 
   // A second proposal goes stale when the track is replaced; it can no longer be rejected or applied.
   await ask(page, 'Tonal balance — any EQ suggestions?');
