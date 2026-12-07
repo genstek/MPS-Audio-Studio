@@ -516,6 +516,55 @@ test('LAS-45 Stage 2: the bank transport plays the one stem session; strip meter
   await expect(timer).toHaveText(/^0:00\.0 \//);
 });
 
+test('LAS-45: the graphical mixer keeps stems playing and applies pointer edits to the live strip', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await installAudioProbe(page);
+  await page.goto('/');
+  await loadTone(page, 20);
+  await switcher(page).selectOption('d');
+  const dialog = await addStems(page, 20);
+  await dialog.getByRole('button', { name: 'Play', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Close stems' }).click();
+  const bank = page.getByTestId('stem-strips');
+  await expect(bank.getByRole('button', { name: 'Pause stems' })).toBeEnabled();
+  const meter = bank.getByRole('meter', { name: 'Kick.wav level' });
+  const peak = async () => Number(await meter.getAttribute('aria-valuenow'));
+  await expect.poll(peak).toBeGreaterThan(-40);
+  const before = await peak();
+
+  const fader = bank.getByRole('slider', { name: 'Kick.wav gain' });
+  const rail = await fader.boundingBox();
+  await page.mouse.move(rail.x + rail.width / 2, rail.y + rail.height / 3);
+  await page.mouse.down();
+  await page.mouse.move(rail.x + rail.width / 2, rail.y + 0.9 * rail.height, { steps: 12 });
+  await page.mouse.up();
+  await expect(fader).toHaveValue('-20.5');
+  await expect.poll(peak).toBeLessThan(before - 15);
+
+  const pan = bank.getByRole('slider', { name: 'Kick.wav pan' });
+  const dial = await pan.boundingBox();
+  await page.mouse.move(dial.x + dial.width / 2, dial.y + dial.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(dial.x + dial.width / 2, dial.y + dial.height / 2 + 37, { steps: 6 });
+  await page.mouse.up();
+  await expect(pan).toHaveAttribute('aria-valuetext', 'L 50');
+
+  await bank.getByRole('slider', { name: 'Kick.wav width' }).press('ArrowRight');
+  await expect(bank.getByRole('button', { name: 'Width on for Kick.wav' })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => audioSources(page)).toMatchObject({ started: 2, playing: 2 });
+  await bank.getByRole('button', { name: 'Open Stems mixer' }).click();
+  const strip = dialog.getByRole('listitem', { name: 'Stem Kick.wav' });
+  await expect(strip.getByRole('slider', { name: 'Width (%)' })).toHaveValue('105');
+  await expect(strip.getByRole('slider', { name: 'Pan' })).toHaveValue('-0.5');
+  await dialog.getByRole('button', { name: 'Close stems' }).click();
+
+  await transportOf(page).getByRole('button', { name: 'Play WAV' }).click();
+  await expect(bank.getByText('WAV is playing.', { exact: false })).toBeVisible();
+  await expect.poll(() => audioSources(page)).toMatchObject({ started: 3, playing: 1 });
+  await bank.getByRole('button', { name: 'Play stems' }).click();
+  await expect.poll(() => audioSources(page)).toMatchObject({ started: 5, playing: 2 });
+});
+
 test('LAS-45: inspector knobs drive the real compressor, share undo, and survive layout switches', async ({ page }) => {
   await page.goto('/');
   await loadTone(page, 5);

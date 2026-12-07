@@ -68,7 +68,7 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
 
   function ensureContext() {
     if (context) return;
-    context = new AudioContext();
+    context = new AudioContext({ latencyHint: 'playback' });
     monitor = createMonitor(context, masterDb);
   }
 
@@ -186,7 +186,6 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
     // playing, another start pending, or cancelled while the context resumed).
     async play() {
       endComparison();
-      stemSession?.pause();
       if (!buffer || source || pendingStart) return false;
       const start = {};
       pendingStart = start;
@@ -198,6 +197,10 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
       }
       if (pendingStart !== start) return false;
       pendingStart = null;
+      if (stemSession?.playing()) {
+        stemSession.pause();
+        stemOutput.reset?.();
+      }
       // Play at the very end (after FF or a seek to the end) starts again from the beginning.
       if (offset >= buffer.duration) offset = 0;
       startSource();
@@ -237,7 +240,7 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
       buffer = null;
       offset = 0;
       // Nothing is left to play, so the audio device may idle until the next Play resumes it.
-      if (context && context.state === 'running') void context.suspend();
+      if (context?.state === 'running' && !stemSession?.playing()) void context.suspend();
     },
     dispose() {
       latestLoad++;
@@ -299,6 +302,10 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
       offset = 0;
       await context.resume();
       if (request !== latestComparison) return false;
+      if (stemSession?.playing()) {
+        stemSession.pause();
+        stemOutput.reset?.();
+      }
       const loop = (audio, section, destinations) => {
         const node = context.createBufferSource();
         node.buffer = audio;
@@ -330,7 +337,7 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
       ensureContext();
       if (!stemOutput) {
         try {
-          stemOutput = await createOutput(context, 2, chainParams, monitor.input);
+          stemOutput = await createOutput(context, 2, chainParams, monitor.input, { protectPeaks: true });
         } catch {
           throw new Error('Audio processing could not start. Reload the page and try again.');
         }
@@ -346,6 +353,7 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
     clearStems() {
       stemSession?.dispose();
       stemSession = null;
+      stemOutput?.reset?.();
     },
     // Decodes a stem WAV at the playback rate and adds it; the file's own rate and channel count are
     // read from its header so the alignment policy can be explained.
@@ -378,11 +386,13 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
     // Starts the stems together; single-track playback and any comparison stop first.
     async playStems() {
       if (!stemSession) return false;
+      const session = stemSession;
       endComparison();
       stopSource();
+      output?.reset?.();
       offset = 0;
       await context.resume();
-      return stemSession.play();
+      return stemSession === session && !source && !pendingStart && !comparison && session.play();
     },
     // Per-stem levels and the master level after the Processed/Original switch.
     stemLevels() {

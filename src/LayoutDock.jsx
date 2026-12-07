@@ -19,8 +19,8 @@ export const useMeterSnapshot = store => useSyncExternalStore(store.subscribe, s
 const dbText = db => (db === null || db === undefined || db <= METER_FLOOR_DB ? '−∞' : db.toFixed(1).replace('-', '−'));
 const fmt = (v, d = 1) => `${v < 0 ? '−' : v > 0 ? '+' : ''}${Math.abs(v).toFixed(d)}`;
 
-export function SessionFacts({ listening, masterDb, track, stemCount }) {
-  const source = track ? track.name : stemCount ? `${stemCount} stem${stemCount > 1 ? 's' : ''}` : 'None loaded';
+export function SessionFacts({ listening, masterDb, track, stemCount, stemsPlaying }) {
+  const source = stemCount && (stemsPlaying || !track) ? `${stemCount} stem${stemCount > 1 ? 's' : ''}` : track?.name ?? 'None loaded';
   return (
     <>
       <dl className="dock-facts">
@@ -148,7 +148,7 @@ function StemTransport({ store, onStemsPlay }) {
   }
   return (
     <span className="bank-transport" role="group" aria-label="Stem transport (bank)">
-      <button type="button" className="heading-button" onClick={play} disabled={state.playing} aria-label="Play stems"><span aria-hidden="true">▶</span> Stems</button>
+      <button type="button" className="heading-button primary" onClick={play} disabled={state.playing}><span aria-hidden="true">▶</span> Play stems</button>
       <button type="button" className="heading-button" onClick={() => store.act('pause')} disabled={!state.playing} aria-label="Pause stems"><span aria-hidden="true">Ⅱ</span></button>
       <button type="button" className="heading-button" onClick={() => store.act('stop')} aria-label="Stop stems"><span aria-hidden="true">■</span></button>
       <span role="timer" aria-label="Stem position (bank)" className="bank-clock">{clock(live.position)} / {clock(state.duration)}</span>
@@ -157,7 +157,7 @@ function StemTransport({ store, onStemsPlay }) {
   );
 }
 
-export function StripBank({ layout, stems, track, onOpenStems, store, onStemsPlay }) {
+export function StripBank({ layout, stems, track, onOpenStems, store, onStemsPlay, trackPlaying }) {
   const slots = BANK_SLOTS[layout] ?? 8;
   const real = stems.length ? stems : track ? [{ name: track.name, source: 'track' }] : [];
   const live = stems.length > 0 && Boolean(store);
@@ -188,25 +188,19 @@ export function StripBank({ layout, stems, track, onOpenStems, store, onStemsPla
             )}
             {stem.source !== 'track' ? (
               <>
-                <Knob label="Pan" ariaLabel={`${stem.name} pan`} value={(stem.pan ?? 0) * 100} min={-100} max={100} step={5} size={layout === 'b' ? 22 : 28} format={panText}
-                  onChange={live ? value => store.act('setPan', stem.id, value / 100) : undefined} />
-                {stem.width && (
-                  <div className="kit-strip-width" role="group" aria-label={`${stem.name} stereo width`}>
-                    <Knob label="Wid" ariaLabel={`${stem.name} width`} value={stem.width.width * 100} min={0} max={200} step={5} size={layout === 'b' ? 22 : 28} unit="%" format={v => `${Math.round(v)}`}
-                      disabled={!live || !stem.widthApplies || !stem.width.enabled}
-                      onChange={live ? value => store.act('setWidth', stem.id, { width: value / 100 }) : undefined} />
-                    {live && (
-                      <button type="button" className={stem.width.enabled ? 'on' : ''} aria-pressed={stem.width.enabled} disabled={!stem.widthApplies}
-                        title={stem.widthApplies ? 'Per-stem stereo width (mono below the crossover set in the Stems mixer)' : 'Mono stem: no side signal'}
-                        aria-label={`Width on for ${stem.name} (strip)`} onClick={() => store.act('setWidth', stem.id, { enabled: !stem.width.enabled })}>W</button>
-                    )}
-                  </div>
-                )}
+                <div className="kit-strip-knobs">
+                  <Knob label="Pan" ariaLabel={`${stem.name} pan`} value={(stem.pan ?? 0) * 100} min={-100} max={100} step={5} size={22} format={panText}
+                    onChange={live ? value => store.act('setPan', stem.id, value / 100) : undefined} />
+                  {live && stem.widthApplies && <Knob label="Width" ariaLabel={`${stem.name} width`} value={Math.round(stem.width.width * 100)} min={0} max={200} step={5} size={22}
+                    format={value => `${value}%${stem.width.enabled ? '' : ' · Off'}`}
+                    onChange={value => store.act('setWidth', stem.id, { enabled: true, width: value / 100 })} />}
+                </div>
                 <div className="kit-strip-flags">
                   {live ? (
                     <>
                       <button type="button" className={stem.solo ? 'on solo' : ''} aria-pressed={stem.solo} aria-label={`Solo ${stem.name}`} onClick={() => store.act('setSolo', stem.id, !stem.solo)}>S</button>
                       <button type="button" className={stem.mute ? 'on mute' : ''} aria-pressed={stem.mute} aria-label={`Mute ${stem.name}`} onClick={() => store.act('setMute', stem.id, !stem.mute)}>M</button>
+                      {stem.widthApplies && <button type="button" aria-pressed={stem.width.enabled} aria-label={`Width on for ${stem.name}`} onClick={() => store.act('setWidth', stem.id, { enabled: !stem.width.enabled })}>W</button>}
                     </>
                   ) : (
                     <><span className={stem.solo ? 'on solo' : ''} aria-hidden="true">S</span><span className={stem.mute ? 'on mute' : ''} aria-hidden="true">M</span></>
@@ -225,7 +219,7 @@ export function StripBank({ layout, stems, track, onOpenStems, store, onStemsPla
         ))}
         <PlannedSlots count={slots - real.length} layout={layout} />
       </div>
-      <p className="kit-provenance bank-note" title="Strips are the real stems or the loaded track only. Faint outlines are planned positions with no signal and no controls.">Strips = real stems / loaded track only. Stem fader, pan, width (W), S and M are live and shared with the Stems mixer; the meter is the strip's own post-fader peak. Chain, offset and render stay in the Stems mixer.</p>
+      {live && trackPlaying && <p className="kit-provenance bank-note">WAV is playing. Choose Play stems to hear the channel controls.</p>}
     </section>
   );
 }
@@ -284,10 +278,10 @@ function PlannedList({ title, items }) {
 }
 
 // Layout-specific composition. All parts are siblings placed by the layout's grid areas.
-export function LayoutDock({ layout, listening, masterDb, track, stemCount, stems, stemStore, onStemsPlay, analysis, file, engine, meters, params, sampleRate }) {
+export function LayoutDock({ layout, listening, masterDb, track, stemCount, stems, stemStore, onStemsPlay, trackPlaying, stemsPlaying, analysis, file, engine, meters, params, sampleRate }) {
   const openStems = () => document.querySelector('[data-stems-open]')?.click();
-  const bank = <StripBank layout={layout} stems={stems} track={track} onOpenStems={openStems} store={stemStore} onStemsPlay={onStemsPlay} />;
-  const facts = <SessionFacts listening={listening} masterDb={masterDb} track={track} stemCount={stemCount} />;
+  const bank = <StripBank layout={layout} stems={stems} track={track} onOpenStems={openStems} store={stemStore} onStemsPlay={onStemsPlay} trackPlaying={trackPlaying} />;
+  const facts = <SessionFacts listening={listening} masterDb={masterDb} track={track} stemCount={stemCount} stemsPlaying={stemsPlaying} />;
   if (layout === 'a') {
     return (
       <>

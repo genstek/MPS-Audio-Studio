@@ -133,3 +133,34 @@ No claim of audible improvement at 24 bits; validate with measurements before ch
 
 ### Consolidation
 Confirmed: SI-SDR scale invariance and TPDF first/second moment results under stated assumptions. Proposed: numerical QA tolerances, per-stem spatial diagnostics, final-stage dither policy. No production DSP tests run; no code or Jira changes. Next cycle: independent spatial localization/controlled listening sources.
+
+
+---
+
+## Research cycle 2026-12-04 — controlled listening and fair comparison
+Novel relative to entries 1–10, not newly published. Primary ITU recommendation pages and relevant full-text excerpts checked 2026-12-04. No listening panel or MPS execution performed; current issue status not verified.
+
+### 11. ITU-R BS.1116-3 (approved 2015-02-04; editorial amendments 2023)
+Primary: https://www.itu.int/rec/R-REC-BS.1116-3-201502-I
+Full text: https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1116-3-201502-I%21%21PDF-E.pdf
+Confidence HIGH for sections 4, 4.1, 4.2; UNKNOWN for MPS perceptual performance.
+Confirmed methodology: double-blind three-stimulus comparison, known reference A, randomized hidden reference and processed candidate B/C, continuous impairment ratings 1–5. Training precedes grading; close temporal alignment and artifact-free switching are important. Section 4.2 gives approximately 40 ms as an example total switching fade and recommends sessions of 20–30 minutes maximum. These are methodological parameters, not measured DSP quality results.
+Limit: intended for subtle impairments, not preference ranking of intentionally different mixes; no evidence here that 96 kHz export sounds better. LUFS equality is not proof of equal perceived loudness. No panel data extracted or generated.
+DSP proposal: separate transparent-processing evaluation (SRC, bypass, subtle EQ) from creative preference. Provide synchronized blind comparison, reversible monitor-only loudness compensation, and export isolation. Log gain, delay, randomization seed and selection. A/B mode alone is not BS.1116 compliance.
+QA LISTEN-01 fixture: 48 kHz stereo 20-second transient-rich synthetic excerpt, identical hidden reference, candidate with known 480-frame delay and +3 dB gain, separate candidate with subtle EQ; independent loudness and alignment oracle.
+Steps: compensate known latency and level for the gain-only candidate, randomize B/C over 100 seeded trials, capture switch output, compare source/export hashes before and after, inspect labels and logs. Expected: same playback position, no identity leakage, identical hidden reference before switching; candidate gain compensation is monitor-only. Proposed pass: residual alignment <=1 sample, loudness difference <=0.2 LU for valid measured selections, identical source/export hashes with deterministic export settings, no NaN/Inf; for identical inputs switching output matches declared fade envelope within 1e-6 full scale. Both B/C assignments occur; replay same seed reproduces sequence. Fail on leaked identity, mutation, unreported clipping or alignment breach. Edges: silence/undefined LUFS, short selections, seek, repeated rapid switching, unequal sample rates, limiter headroom. Listening quality itself remains untested; pre-register panel design and confidence intervals before drawing conclusions. Relevance: LAS-127 perceptual follow-up and A/B; not a verified current feature.
+
+### 12. ITU-R BS.1534-3 (approved 2015-10-14; editorial amendments 2023)
+Primary: https://www.itu.int/rec/R-REC-BS.1534-3-201510-I/en
+Full text: https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1534-3-201510-I%21%21PDF-E.pdf
+Confidence HIGH for scope and reference/anchor methodology; MEDIUM for adaptation to stem evaluation.
+Confirmed: MUSHRA targets intermediate impairments, uses hidden reference and relevant anchors; the recommendation cautions that anchor choice affects results. Sections 9–10 address statistical analysis and reporting. No numerical comparative performance data extracted; this is a test-method standard, not an algorithm benchmark.
+Limit: requires meaningful reference; artistic mix preferences and perceived height/depth cannot be inferred from a single quality score. A custom stem-artifact panel is not automatically compliant MUSHRA.
+DSP proposal: for future stem processing with ground truth, support a separate offline evaluation harness with synchronized reference, hidden reference, multiple candidate renders and explicitly defined anchors; retain per-excerpt ratings and processing metadata, report mono and stereo separately. Avoid using SI-SDR alone as quality verdict.
+QA LISTEN-02 fixture: synthetic or licensed 48 kHz stereo stems with known clean sum; identical hidden reference, candidate with controlled bleed (0.1 amplitude of unrelated stem), candidate with 3.5 kHz low-pass as illustrative anchor, and candidate with polarity reversal on one channel. These anchors are proposed for pilot, not asserted as normative anchor set.
+Steps: render equal-duration aligned files; independently verify injected bleed and filter response; normalize monitor level where valid without altering assets; randomize candidate labels; capture stereo and mono sessions separately; export anonymized ratings and mapping after completion.
+Expected: all stimuli available and aligned; reference identity concealed; metadata and raw ratings retained; mono cancellation of deliberately anti-phase component measurable independently. Proposed pass: exact frame counts, <=1 sample alignment error, injected bleed gain 0.1 +/-0.001, no missing/duplicate candidate IDs, no score outside configured 0–100 scale, deterministic mapping with test seed, no source mutation. Fail on missing anchor/reference, identity leakage, incorrect fixture or data loss. Edges: silent stem, undefined loudness, identical candidates, incomplete session, clipping after compensation, unequal durations. Subjective hypothesis: listeners may distinguish bleed or mono loss despite similar aggregate metrics; requires trained panel and predeclared statistical analysis, not an automatic pass threshold.
+Relevance: future stem QA and mono compatibility; no verified Jira linkage.
+
+### Consolidation
+Two new sources, total 12 numbered entries. Confirmed: distinction between subtle and intermediate impairment evaluation, controlled references and anchors, and importance of alignment. Proposed only: monitor tolerances, fixture thresholds and adapted listening workflows. No production code or Jira changes. Next cycle: spatial localization evidence or independent SRC measurement methods.
