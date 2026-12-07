@@ -593,9 +593,9 @@ test('LAS-128: strip width control and the Stems dialog edit the same per-stem w
     await switcher(page).selectOption(id);
     const bank = page.getByTestId('stem-strips');
     const knob = bank.getByRole('slider', { name: 'Kick.wav width' });
-    const toggle = bank.getByRole('button', { name: 'Width on for Kick.wav (strip)' });
+    const toggle = bank.getByRole('button', { name: 'Width on for Kick.wav' });
     await expect(toggle).toHaveAttribute('aria-pressed', 'false'); // neutral: off by default
-    await expect(bank.getByRole('img', { name: /Kick\.wav width 100 \(unavailable\)/ })).toBeVisible(); // not adjustable while off
+    await expect(knob).toHaveAttribute('aria-valuetext', '100% · Off'); // neutral 100 %, shown as off (turning it switches width on; see LAS-45 test)
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await expect(knob).toBeVisible();
