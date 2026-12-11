@@ -164,3 +164,32 @@ Relevance: future stem QA and mono compatibility; no verified Jira linkage.
 
 ### Consolidation
 Two new sources, total 12 numbered entries. Confirmed: distinction between subtle and intermediate impairment evaluation, controlled references and anchors, and importance of alignment. Proposed only: monitor tolerances, fixture thresholds and adapted listening workflows. No production code or Jira changes. Next cycle: spatial localization evidence or independent SRC measurement methods.
+
+
+---
+
+## Research cycle 2026-12-11 — latency compensation and parallel stem paths
+Compared with entries 1–12: new technical materials, not newly published. No MPS execution. Publication dates of live documentation are unspecified; checked 2026-12-11. No empirical benchmark reported by these sources; numerical examples below are analytical predictions and proposed QA criteria.
+
+### 13. JUCE DryWetMixer — primary API engineering documentation
+URL: https://docs.juce.com/master/classjuce_1_1dsp_1_1DryWetMixer.html
+Confidence HIGH for documented API contract, UNKNOWN for MPS implementation.
+Confirmed: dry path can be delayed to match wet-path latency; mix proportion endpoints select dry or wet; reset clears state. Multiple mixing rules exist. This does not establish that MPS uses JUCE or that compensation corrects frequency-dependent phase.
+DSP proposal: track latency per stem/parallel path, align before summing or A/B, specify linear versus equal-power mix law, reset state on transport discontinuities according to explicit contract.
+QA ALIGN-01: fixture 48/96 kHz stereo impulses and 1 kHz sine, identical dry and wet with artificial 24-sample delay at 48 kHz (48 at 96 kHz); independent array-shift oracle. Steps: render uncompensated and compensated at 0/50/100% linear mix, compare aligned outputs after warmup, repeat random block sizes and seek/reset. Expected analytical: uncompensated 48 kHz half mix cancels 1 kHz (half-period delay); compensated identical signals retain unity gain. Proposed pass: peak residual <=1e-6 FS versus delayed reference in steady state, no channel swap, exact integer impulse alignment; fail on cancellation after compensation or stale samples after defined reset. Edges: zero delay, maximum supported delay, unequal stem lengths, latency changes during playback, empty buffers, equal-power law tested separately (not unity for identical correlated signals). Relevance: reported stem-engine distortion and A/B; current issue status not verified.
+
+### 14. JUCE Oversampling — primary API engineering documentation
+URL: https://docs.juce.com/develop/classjuce_1_1dsp_1_1Oversampling.html
+Confidence HIGH for documented latency interface; UNKNOWN for MPS.
+Confirmed: oversampling latency may be fractional; optional integer-latency mode adds compensation; higher-quality filters trade CPU for filtering performance. No numerical quality benchmark is provided in cited API.
+DSP proposal: distinguish internal oversampling from 96 kHz export SRC; expose effective path latency, account for fractional samples, reinitialize on sample-rate/block configuration changes. Never assume oversampling alone ensures true-peak compliance.
+QA OS-01: fixture 48/96 kHz impulses, 997 Hz and 10 kHz tones at -18 dBFS, nonlinear test processor with known polynomial transfer, independent high-rate offline oracle. Steps: compare bypass and 2x/4x modes, measure latency and alias bins after settling, align parallel paths, repeat at varying block sizes and after reset. Expected: declared latency agrees with measured delay for linear-phase configuration; nonlinear alias energy compared against independent oracle and baseline. Proposed pass: integer mode impulse alignment within 1 sample for symmetric FIR path; no NaN/Inf or dropped frames; alias energy improvement versus non-oversampled baseline for preselected alias-producing fixture (absolute threshold TBD after baseline). Fail on unreported latency, state contamination, or regression against approved oracle. Edges: IIR frequency-dependent group delay (do not use single impulse peak as universal oracle), near Nyquist, clipping, CPU overload, mode change, mono/stereo. Relevance: true peak and stem parallel processing; no current implementation claim.
+
+### 15. Julius O. Smith III — Delay-Line and Signal Interpolation, Physical Audio Signal Processing
+URL: https://www.dsprelated.com/freebooks/pasp/Delay_Line_Signal_Interpolation.html
+Date: online chapter undated; checked 2026-12-11. Distinct chapter and new finding relative to windowed-sinc entry 7.
+Confidence HIGH for fixed-delay mathematical derivation.
+Confirmed: linear fractional-delay interpolation is a one-zero FIR with frequency-dependent amplitude error; allpass interpolation trades magnitude accuracy for delay accuracy. For half-sample linear interpolation, derived magnitude is abs(cos(pi*f/Fs)); at 48 kHz and 12 kHz this is -3.0103 dB, at 96 kHz and 12 kHz approximately -0.688 dB. These are calculated values, not published measured MPS results.
+DSP proposal: fractional alignment must have explicit magnitude and phase error budgets; do not silently use linear interpolation as transparent full-band compensation.
+QA FRAC-01: fixture 1-second coherent 1/12/20 kHz tones at 48 and 96 kHz, stereo identical channels, half-sample delay, float64 analytic reference. Steps: evaluate linear interpolator and candidate higher-quality delay, discard startup, measure steady-state amplitude and phase; compare mono sum with aligned reference. Expected: linear oracle matches formula; candidate transparent mode assessed separately. Proposed pass: linear oracle within 0.02 dB of formula; transparent candidate <=0.1 dB magnitude error over declared passband (hypothesis; phase tolerance TBD), no nonfinite samples or channel mismatch. Fail on hidden attenuation or incorrect latency reporting. Edges: integer delay, near Nyquist, time-varying delay (separate modulation test), silence, block boundaries, startup/tail.
+Consolidation: three new materials; total 15 numbered entries. Prioritize ALIGN-01 for stem routing and OS-01/FRAC-01 for parallel processing. All thresholds are proposals; no production code or Jira changes.
