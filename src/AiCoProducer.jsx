@@ -69,6 +69,7 @@ export function AiCoProducer({ track, file, analysis, chain, projectId, stemCoun
   // marks earlier answers stale.
   const key = contextKey(context);
   const [applied, setApplied] = useState(null);
+  const [rejected, setRejected] = useState({}); // proposal id -> true; explicit Reject, session only
   const [ab] = useState(() => createCandidateAb({
     coordinator: chain.previews,
     owner: OWNERS.chat,
@@ -107,18 +108,30 @@ export function AiCoProducer({ track, file, analysis, chain, projectId, stemCoun
     }
   }
 
+  function rejectCard(action) {
+    if (compare?.key === action.proposal.id) ab.end();
+    setRejected(r => ({ ...r, [action.proposal.id]: true }));
+    setNotice(`Rejected “${action.label}”. Your settings are unchanged.`);
+  }
+
   function renderReply(message) {
     const current = message.status === 'done' && message.contextKey === key;
     return <Reply reply={message.reply} canSeek={current && Boolean(track)} onSeek={onSeek} controls={action => {
       const comparing = compare?.key === action.proposal.id;
+      const isRejected = Boolean(rejected[action.proposal.id]);
+      const isApplied = applied?.id === action.proposal.id && applied.key === key;
+      const usable = current && !isRejected;
+      const state = isRejected ? 'Rejected' : isApplied ? 'Applied' : !current ? 'Out of date' : comparing ? 'Previewing' : 'Proposed';
       return <>
-        <button type="button" disabled={!current} aria-pressed={comparing && compare.side === 'B'} onClick={() => runEq(action, false)}>Preview (B)</button>
+        <p className="coproducer-card-state" data-testid="card-state" data-state={state.toLowerCase().replace(/ /g, '-')}>Status: {state}</p>
+        <button type="button" disabled={!usable} aria-pressed={comparing && compare.side === 'B'} onClick={() => runEq(action, false)}>Preview (B)</button>
         {comparing && <>
           <button type="button" onClick={ab.showA} aria-pressed={compare.side === 'A'}>Current (A)</button>
           <button type="button" onClick={ab.end}>End comparison</button>
           <p role="status">{compare.level === 'measuring' ? 'Measuring loudness…' : compare.level === 'ready' ? 'Level matched' : 'Level match unavailable'}</p>
         </>}
-        <button type="button" disabled={!current} onClick={() => runEq(action, true)}>Apply</button>
+        <button type="button" disabled={!usable || isApplied} onClick={() => runEq(action, true)}>Apply</button>
+        <button type="button" disabled={!usable || isApplied} onClick={() => rejectCard(action)}>Reject</button>
         {applied?.id === action.proposal.id && applied.key === key && <button type="button" disabled={!chain.canUndo} onClick={() => { chain.undo(); setApplied(null); }}>Undo</button>}
       </>;
     }} />;
@@ -221,7 +234,7 @@ export function AiCoProducer({ track, file, analysis, chain, projectId, stemCoun
             <div className="coproducer-actions">
               <button type="submit" className="primary" disabled={busy || !draft.trim() || !selected.connected}>Send</button>
               {busy && <button type="button" onClick={() => session.cancel()}>Cancel</button>}
-              <button type="button" onClick={() => { ab.end(); session.clear(); setNotice('Chat cleared.'); input.current?.focus(); }} disabled={!chat.messages.length}>Clear chat</button>
+              <button type="button" onClick={() => { ab.end(); session.clear(); setRejected({}); setNotice('Chat cleared.'); input.current?.focus(); }} disabled={!chat.messages.length}>Clear chat</button>
             </div>
           </form>
           <p className="fine-print">Session only · nothing is sent or saved.</p>
