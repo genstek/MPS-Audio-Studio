@@ -38,9 +38,34 @@ Signal tests only: they show the maths, the identity and the live/offline match,
 - **Original** = the stem file's samples after its own chain and gain, i.e. the strip with width off. **Processed** = the same strip with the width stage on. Rendered `*-stem.wav` files and the report always describe the processed strip as sent to the bus (after pan); the source files are never modified.
 - Units: width in % of the original side level (100 % = unchanged, 0 % = mono, 200 % = side doubled above the crossover); crossover in Hz; correlation is a unit-less coefficient (−1…+1); mono fold-down and side-to-mid are in dB. These are signal measurements, not loudness or listening judgements.
 - Clipping: width can raise peaks. Nothing is normalised or limited; samples beyond full scale are clipped by the WAV encoder and counted in the report (`clippedSamples`).
-- State owner: the audio engine's stem session (published through `src/stem-store.js`, LAS-45 Stage 2). The Stems dialog and project/session files read and write through it; no second copy of width state exists. Width is not yet exposed in the layout A–D channel strip.
+- State owner: the audio engine's stem session (published through `src/stem-store.js`, LAS-45 Stage 2). The Stems dialog and project/session files read and write through it; no second copy of width state exists. Width is exposed in the layout A–D channel strip (slice 2, below) through the same store.
 - Provenance: the project and stem-session files store `width` per stem; the render report carries per-file `stereo` measurements.
 
 ## Verification status
 
 Synthetic signal tests (Vitest, Playwright live-vs-offline) only. No listening approval is claimed. Native Intel Ventura QA: NOT_RUN.
+
+## Slice 2: channel-strip integration (LAS-128, issue #133)
+
+- Each live stem strip in layouts A–D gets a **W** toggle and a **Wid** knob (0–200 %, step 5, neutral 100 %). Both call `store.act('setWidth', id, patch)`, i.e. the same `session.setWidth` as the Stems dialog; no second state, no new DSP, so live/render parity, mono safety (mono stems: W disabled), neutral identity and project/session persistence are exactly those of slice 1.
+- The knob is not adjustable while the stage is off (it shows as unavailable). Crossover and Reset stay in the Stems mixer. Strips without a live session (single loaded track) show no width control.
+- Tests: `tests/unit/stem-store.test.js` (edit published as session state, neutral defaults), `tests/e2e/studio-layout.spec.js` (strip ↔ dialog round trip in layouts A–D). These are UI-state tests, not audio-fidelity evidence.
+
+## Dependency boundaries: section-aware analysis (not implemented)
+
+Section-aware width/depth (different settings per song section) depends on, and must not start before:
+
+| Dependency | Needed for | Status |
+| --- | --- | --- |
+| LAS-173 timeline / multi-band analysis | section boundaries and per-band correlation over time | not in this slice |
+| LAS-122 stereo-stage advice | proposing width/depth values (must respect intentional pan) | not in this slice |
+| Project-level automation of width | time-varying width during live and render | not built; width is static per stem |
+
+Until those exist, width stays a static per-stem setting and no advice is generated.
+
+## Next DSP milestones (reported separately, not started)
+
+1. **Depth**: early-reflection send per stem (predelay, return HPF, bypass, project/session migration, live/offline parity test, no global convolution).
+2. Loudness compensation for width; per-stem undo/redo.
+3. Live per-stem correlation meters.
+4. Section-aware analysis and automation (blocked on the dependencies above).
