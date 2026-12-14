@@ -64,6 +64,9 @@
 .kit-strip-head .kit-strip-name { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; font-size: 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kit-strip-num { font-size: 9px; color: #8a96a0; }
 .kit-strip-flags { display: flex; gap: 2px; }
+.kit-strip-width { display: flex; align-items: center; gap: 2px; }
+.kit-strip-width button { width: 1.1rem; height: 1.1rem; font-size: 9px; background: #10161a; border: 1px solid #39434c; border-radius: 2px; color: #7c8791; padding: 0; }
+.kit-strip-width button.on { background: #5b8fc7; color: #111; }
 .kit-strip-flags span { width: 1.1rem; height: 1.1rem; display: grid; place-items: center; font-size: 9px; background: #10161a; border: 1px solid #39434c; border-radius: 2px; color: #7c8791; }
 .kit-strip-flags span.solo { background: #e0a830; color: #111; }
 .kit-strip-flags span.mute { background: #d0504a; color: #111; }

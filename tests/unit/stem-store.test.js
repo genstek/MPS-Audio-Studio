@@ -3,7 +3,7 @@ import { STEM_POLL_MS, createStemStore } from '../../src/stem-store.js';
 
 // A stand-in for the engine's stem session: the store must only publish what the session holds.
 function fakeEngine() {
-  const stems = [{ id: 1, name: 'Kick', gainDb: 0, pan: 0, mute: false, solo: false }];
+  const stems = [{ id: 1, name: 'Kick', gainDb: 0, pan: 0, mute: false, solo: false, width: { enabled: false, width: 1, crossoverHz: 150 }, widthApplies: true }];
   let playing = false, position = 0;
   const session = {
     stems: () => stems.map(s => ({ ...s })),
@@ -11,6 +11,7 @@ function fakeEngine() {
     position: () => position,
     duration: () => 4,
     setGain: (id, db) => { stems.find(s => s.id === id).gainDb = db; },
+    setWidth: (id, patch) => { const s = stems.find(x => x.id === id); s.width = { ...s.width, ...patch }; },
     setMute: (id, mute) => { stems.find(s => s.id === id).mute = mute; },
     pause: () => { playing = false; },
     stop: () => { playing = false; position = 0; },
@@ -111,5 +112,14 @@ describe('LAS-45 Stage 2: shared stem store', () => {
     await again.store.play();
     again.store.dispose();
     expect(again.clockwork.active.size).toBe(0);
+  });
+
+  test('LAS-128: a width edit from a strip is published as the session value and keeps neutral defaults', () => {
+    const { store } = setup();
+    store.refresh();
+    expect(store.getStems()[0].width).toEqual({ enabled: false, width: 1, crossoverHz: 150 });
+    store.act('setWidth', 1, { enabled: true });
+    store.act('setWidth', 1, { width: 1.5 });
+    expect(store.getStems()[0].width).toEqual({ enabled: true, width: 1.5, crossoverHz: 150 });
   });
 });
