@@ -3,6 +3,7 @@ import { readdirSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { measureLevels } from '../../server/wav.js';
 import { makeWav } from '../fixtures/wav.js';
 import { client, signedInUser, startTestServer } from './helpers.js';
 import { chunk, fmtChunk, riff, samples, wav } from './wav-builder.js';
@@ -225,13 +226,30 @@ describe('LAS-23 level analysis jobs', () => {
     expect(await waitForJob(owner, job.id)).toMatchObject({ status: 'cancelled', result: null });
     await gated.stop();
 
-    const limited = await startTestServer({ jobTimeLimitMs: 0 });
+    // Held in the queue until the limit has passed; otherwise this small file can be read before the timer fires.
+    let releaseSlow;
+    const limited = await startTestServer({ jobTimeLimitMs: 0, jobGate: new Promise(resolve => { releaseSlow = resolve; }) });
     const user = await signedInUser(limited, 'fay@example.test');
     const project = (await user.request('/api/projects', { method: 'POST', body: {} })).data;
     const stored = (await user.request(`/api/projects/${project.id}/assets?name=a.wav`, { method: 'POST', body: makeWav(), headers: { 'Content-Type': 'audio/wav' } })).data;
     const slow = (await user.request(`/api/assets/${stored.id}/jobs`, { method: 'POST', body: { kind: 'levels' } })).data;
+    await new Promise(resolve => setTimeout(resolve, 20)); // due after the job's own timer, so that one fires first
+    releaseSlow();
     expect(await waitForJob(user, slow.id)).toMatchObject({ status: 'failed', error: 'The analysis took too long.' });
     await limited.stop();
+  });
+
+  test('an abort before or during the read stops the measurement', async () => {
+    const { asset } = await ownerWithAsset();
+    const [blob] = readdirSync(join(server.dataDir, 'blobs'));
+    const format = { ...asset.format, blockAlign: 2, dataOffset: 44, dataSize: 264600 };
+    for (const before of [true, false]) {
+      const controller = new AbortController();
+      if (before) controller.abort('time limit');
+      const measured = measureLevels(join(server.dataDir, 'blobs', blob), format, controller.signal);
+      if (!before) controller.abort('time limit');
+      await expect(measured).rejects.toThrow('time limit');
+    }
   });
 });
 
