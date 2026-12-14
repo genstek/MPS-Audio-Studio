@@ -174,9 +174,10 @@ button.danger { border-color: #c17474; background: #4d2428; }
 footer { letter-spacing: .3px; font-size: 10px; line-height: 1.6; }
 .connection { color: #adc6bd; white-space: nowrap; }
 /* LAS-169: compact the desktop masthead near the 761px layout boundary.
+   Up to 1180px: macOS system fonts are wider, so the full-size header needs about 1080px.
    Keep all header actions and the (abbreviated) build identity visible without
    adding a row or widening the document. The mobile layout below 761px wraps. */
-@media (min-width: 761px) and (max-width: 1000px) {
+@media (min-width: 761px) and (max-width: 1180px) {
   .masthead { gap: 6px; }
   .brand { gap: 6px; min-width: 0; }
   .brand-mark { font-size: 13px; letter-spacing: 1px; padding: 5px 4px; }

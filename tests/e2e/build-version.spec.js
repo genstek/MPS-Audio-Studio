@@ -31,3 +31,14 @@ test('LAS-169: build identity stays in the viewport at narrow desktop sizes', as
     });
   }
 });
+
+// The full-size header used to start at 1001px but needs about 1080px with macOS system fonts,
+// so Help left the window in between.
+test('LAS-169: header actions stay inside the window above the 1000px boundary', async ({ page }) => {
+  await page.goto('/');
+  for (const width of [1001, 1024, 1076, 1180, 1181]) {
+    await page.setViewportSize({ width, height: 768 });
+    await expect(page.locator('.masthead').getByRole('button', { name: 'Help', exact: true })).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  }
+});
