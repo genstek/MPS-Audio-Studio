@@ -47,8 +47,8 @@ Synthetic signal tests (Vitest, Playwright live-vs-offline) only. No listening a
 
 ## Slice 2: channel-strip integration (LAS-128, issue #133)
 
-- Each live stem strip in layouts A–D gets a **W** toggle and a **Wid** knob (0–200 %, step 5, neutral 100 %). Both call `store.act('setWidth', id, patch)`, i.e. the same `session.setWidth` as the Stems dialog; no second state, no new DSP, so live/render parity, mono safety (mono stems: W disabled), neutral identity and project/session persistence are exactly those of slice 1.
-- The knob is not adjustable while the stage is off (it shows as unavailable). Crossover and Reset stay in the Stems mixer. Strips without a live session (single loaded track) show no width control.
+- Each live stem strip in layouts A–D gets a **W** toggle and a **Width** knob (0–200 %, step 5, neutral 100 %). Both call `store.act('setWidth', id, patch)`, i.e. the same `session.setWidth` as the Stems dialog; no second state, no new DSP, so live/render parity, mono safety (stems where width does not apply show neither control), neutral identity and project/session persistence are exactly those of slice 1.
+- The knob stays adjustable while the stage is off (its value reads `100% · Off`); turning it switches width on. Crossover and Reset stay in the Stems mixer. Strips without a live session (single loaded track) show no width control.
 - Tests: `tests/unit/stem-store.test.js` (edit published as session state, neutral defaults), `tests/e2e/studio-layout.spec.js` (strip ↔ dialog round trip in layouts A–D). These are UI-state tests, not audio-fidelity evidence.
 
 ## Dependency boundaries: section-aware analysis (not implemented)
