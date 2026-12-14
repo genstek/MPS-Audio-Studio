@@ -87,6 +87,7 @@ function App() {
   // store over the engine's session (LAS-45 Stage 2), not a copy per component.
   const [stemStore] = useState(createStemStore);
   const stems = useSyncExternalStore(stemStore.subscribe, stemStore.getStems);
+  const stemsPlaying = useSyncExternalStore(stemStore.subscribe, stemStore.getPlaying);
   const setStems = stemStore.refresh; // callers re-read the session instead of passing a copy
   const stemCount = stems.length;
   // Editor window layout (LAS-61/62), held here so a project can save and restore it (LAS-69).
@@ -111,7 +112,7 @@ function App() {
     stemStore.attach(() => engine.current);
     return () => { meters.stop(); stemStore.dispose(); engine.current.dispose(); };
   }, [meters, positionStore, stemStore]);
-  useEffect(() => meters.setPlaying(status === 'Playing'), [meters, status]);
+  useEffect(() => meters.setPlaying(status === 'Playing' || stemsPlaying), [meters, status, stemsPlaying]);
   // Seeking moves the one source (LAS-67); while paused or stopped it cues the next Play.
   // Returns false once the playhead is at either end, so a held FF/RWD stops repeating there.
   function seek(seconds) {
@@ -185,6 +186,7 @@ function App() {
     try {
       // The engine resolves false when Stop, a new track or removal cancelled this start.
       if (await engine.current.play()) {
+        stemStore.refresh();
         setStatus('Playing');
         setPosition(engine.current.position()); // at once (Play from the end restarts at 0, LAS-67)
       }
@@ -217,6 +219,7 @@ function App() {
   function monitorStarted() {
     setPosition(0);
     setStatus('Stopped');
+    stemStore.refresh();
   }
 
   // Takes the track out of the session; the file on the device is never touched (LAS-12).
@@ -249,7 +252,7 @@ function App() {
         <ProjectArea name={project.project.name} onNew={project.requestNew} onOpen={project.open} onSave={project.save} onSaveAs={project.saveAs} disabled={Boolean(busy)} />
         <div className="transport-buttons">
           <WithHelp id="transport.rewind"><SeekButton direction={-1} onSkip={skip} disabled={!track || Boolean(busy)} /></WithHelp>
-          <WithHelp id="transport.play"><button className="primary" onClick={play} disabled={!track || busy || status === 'Playing'}><span aria-hidden="true">▶</span> Play</button></WithHelp>
+          <WithHelp id="transport.play"><button className="primary" onClick={play} disabled={!track || busy || status === 'Playing'}><span aria-hidden="true">▶</span> {layout !== 'classic' && track && stemCount > 0 ? 'Play WAV' : 'Play'}</button></WithHelp>
           <WithHelp id="transport.pause"><button onClick={togglePause} aria-pressed={status === 'Paused'} disabled={busy || (status !== 'Playing' && status !== 'Paused')}><span aria-hidden="true">Ⅱ</span> Pause</button></WithHelp>
           <WithHelp id="transport.stop"><button onClick={stop} disabled={!track || busy}><span aria-hidden="true">■</span> Stop</button></WithHelp>
           <WithHelp id="transport.forward"><SeekButton direction={1} onSkip={skip} disabled={!track || Boolean(busy)} /></WithHelp>
@@ -260,7 +263,7 @@ function App() {
         </div>
       </section>
 
-      {layout !== 'classic' && <LayoutDock layout={layout} listening={listening} masterDb={masterDb} track={track} stemCount={stemCount} stems={stems} stemStore={stemStore} onStemsPlay={monitorStarted} analysis={analysis} file={currentFile} engine={engine} meters={meters} params={chain.params} sampleRate={track ? track.sampleRate : 48000} />}
+      {layout !== 'classic' && <LayoutDock layout={layout} listening={listening} masterDb={masterDb} track={track} stemCount={stemCount} stems={stems} stemStore={stemStore} onStemsPlay={monitorStarted} trackPlaying={status === 'Playing'} stemsPlaying={stemsPlaying} analysis={analysis} file={currentFile} engine={engine} meters={meters} params={chain.params} sampleRate={track ? track.sampleRate : 48000} />}
 
       <div className="workspace">
         <section id="tracks-region" tabIndex={-1} className="tracks panel" aria-labelledby="tracks-title">
@@ -303,7 +306,7 @@ function App() {
         </section>
       </div>
 
-      <MixerPanel layout={layout} skin={processorSkin} onSkin={setProcessorSkin} windows={windows} setWindows={setWindows} chain={chain} engine={engine} track={track} sampleRate={track ? track.sampleRate : 48000} listening={listening} onListen={listen} tools={<WithHelp id="mixer.stems"><StemsDialog engine={engine} store={stemStore} chain={chain} listening={listening} onListen={listen} onStemsPlay={monitorStarted} masterLevel={{ value: masterDb, onChange: changeMaster }} /></WithHelp>} />
+      <MixerPanel layout={layout} skin={processorSkin} onSkin={setProcessorSkin} windows={windows} setWindows={setWindows} chain={chain} engine={engine} track={track} sampleRate={track ? track.sampleRate : 48000} listening={listening} onListen={listen} tools={<WithHelp id="mixer.stems"><StemsDialog engine={engine} store={stemStore} chain={chain} listening={listening} onListen={listen} onStemsPlay={monitorStarted} keepPlayingOnClose={layout !== 'classic'} masterLevel={{ value: masterDb, onChange: changeMaster }} /></WithHelp>} />
       <HelpView />
       <NewProjectDialog open={project.newOpen} onCreate={project.create} onCancel={project.cancelNew} />
       <UnsavedDialog prompt={project.prompt} onChoose={project.answer} />

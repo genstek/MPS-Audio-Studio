@@ -1,5 +1,43 @@
 import { test, expect } from '@playwright/test';
 
+test('stem monitor prevents overload in Processed and Original while keeping an unclipped mix at unity', async ({ page }) => {
+  await page.goto('/');
+  const peaks = await page.evaluate(async () => {
+    const { createOutputStage } = await import('/src/output-stage.js');
+    const { createStemSession } = await import('/src/stem-session.js');
+    const { bypassChain } = await import('/src/dsp/stem-render.js');
+
+    async function render(amplitude, listening, protectPeaks) {
+      const sampleRate = 48000;
+      const context = new OfflineAudioContext({ numberOfChannels: 2, length: sampleRate / 2, sampleRate });
+      const stage = await createOutputStage(context, 2, bypassChain(), context.destination, { protectPeaks });
+      stage.setListening(listening, { processedDb: 0, originalDb: 0 });
+      const session = createStemSession(context, stage);
+      const buffer = context.createBuffer(2, sampleRate / 3, sampleRate);
+      for (let i = 0; i < buffer.length; i++) {
+        buffer.getChannelData(0)[i] = amplitude * Math.sin(2 * Math.PI * i / 48);
+        buffer.getChannelData(1)[i] = buffer.getChannelData(0)[i];
+      }
+      for (let i = 0; i < 12; i++) session.add(buffer, { name: String(i), sampleRate, channels: 2 });
+      session.play();
+      const out = await context.startRendering();
+      return out.getChannelData(0).reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0);
+    }
+
+    return {
+      dry: await render(0.2, 'processed', false),
+      processed: await render(0.2, 'processed', true),
+      original: await render(0.2, 'original', true),
+      quiet: await render(0.025, 'processed', true),
+    };
+  });
+  expect(peaks.dry).toBeCloseTo(2.4, 4);
+  expect(peaks.processed).toBeGreaterThan(0.9);
+  expect(peaks.processed).toBeLessThan(0.995);
+  expect(peaks.original).toBeCloseTo(peaks.processed, 5);
+  expect(peaks.quiet).toBeCloseTo(0.3, 4);
+});
+
 // LAS-34 timing and summing, measured on real Web Audio rendering: the stem session runs in an
 // OfflineAudioContext (same nodes as live playback) and the test pauses, seeks and resumes at
 // scheduled render times with suspend(). The rendered samples are then inspected directly.
@@ -155,7 +193,18 @@ test('LAS-34: the stem session loads, explains, plays, seeks and mixes; single-t
   await vocal.getByRole('button', { name: 'Mute' }).click();
 
   // Seek while playing restarts every stem together; pause keeps the position.
-  await dialog.getByLabel('Position', { exact: true }).fill('6');
+  const seek = dialog.getByLabel('Position', { exact: true });
+  await seek.scrollIntoViewIfNeeded();
+  const beforeDrag = (await audioSources(page)).started;
+  const rail = await seek.boundingBox();
+  await page.mouse.move(rail.x + rail.width * 0.2, rail.y + rail.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(rail.x + rail.width * 0.35, rail.y + rail.height / 2, { steps: 8 });
+  await expect.poll(async () => Number(await seek.inputValue())).toBeGreaterThan(2);
+  await expect.poll(() => audioSources(page)).toMatchObject({ started: beforeDrag, playing: 3 });
+  await page.mouse.up();
+  await expect.poll(() => audioSources(page)).toMatchObject({ started: beforeDrag + 3, playing: 3 });
+  await seek.fill('6');
   await expect(timer).toHaveText(/^0:0[67]\.\d \/ 0:08\.0$/);
   await expect.poll(() => audioSources(page)).toMatchObject({ playing: 2 }); // the 5 s vocal has ended by 6 s
   await dialog.getByRole('button', { name: 'Pause', exact: true }).click();

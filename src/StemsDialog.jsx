@@ -28,6 +28,7 @@ async function readChainFile(file) {
 const clock = seconds => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, '0')}`;
 const db = value => (value === null ? '−∞' : value.toFixed(1).replace('-', '−'));
 const meterWidth = value => `${value === null ? 0 : Math.max(0, Math.min(100, ((value + 60) / 60) * 100))}%`;
+const subscribeWhenClosed = () => () => {};
 
 function Meter({ label, level }) {
   return (
@@ -45,15 +46,19 @@ function Meter({ label, level }) {
 // the session's settings can be saved and recalled, and the stem master is rendered offline.
 // LAS-45 Stage 2: the strip values come from the shared stem store, so the channel banks of layouts
 // A–D and this dialog always show and edit the same session.
-export function StemsDialog({ engine, store, chain, listening, onListen, onStemsPlay, masterLevel }) {
+export function StemsDialog({ engine, store, chain, listening, onListen, onStemsPlay, keepPlayingOnClose, masterLevel }) {
   const dialog = useRef(null);
+  const opening = useRef(null);
+  const [isOpen, setIsOpen] = useState(false);
   const state = useSyncExternalStore(store.subscribe, store.get);
-  const live = useSyncExternalStore(store.subscribeLive, store.getLive);
+  const live = useSyncExternalStore(isOpen ? store.subscribeLive : subscribeWhenClosed, store.getLive);
   const { stems } = state;
   const { levels } = live;
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [seekPreview, setSeekPreview] = useState(null);
+  const seekPointer = useRef(null);
   const [bitDepth, setBitDepth] = useState(24);
   const [render, setRender] = useState(null); // { report, urls } or { running, stage }
   const renderJob = useRef(null);
@@ -62,12 +67,16 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
 
   async function open() {
     setError('');
+    opening.current ??= engine.current.openStems(refresh);
     dialog.current.showModal();
+    setIsOpen(true);
     try {
-      await engine.current.openStems(() => refresh());
+      await opening.current;
       refresh();
     } catch (failure) {
       setError(failure.message);
+    } finally {
+      opening.current = null;
     }
   }
 
@@ -75,6 +84,12 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
     const files = [...event.target.files];
     event.target.value = '';
     setError('');
+    try {
+      await opening.current;
+    } catch (failure) {
+      setError(failure.message);
+      return;
+    }
     for (const file of files) {
       setBusy(`Loading ${file.name}…`);
       try {
@@ -99,9 +114,19 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
   }
 
   function close() {
-    engine.current.stemSession()?.pause();
+    setIsOpen(false);
+    seekPointer.current = null;
+    setSeekPreview(null);
+    if (!keepPlayingOnClose) engine.current.stemSession()?.pause();
     renderJob.current?.cancel();
     refresh();
+  }
+
+  function endSeek(event, commit) {
+    if (seekPointer.current !== event.pointerId) return;
+    seekPointer.current = null;
+    setSeekPreview(null);
+    if (commit) act('seek', Number(event.currentTarget.value));
   }
 
   // A stem's own chain (LAS-35): applied live, rendered offline.
@@ -202,18 +227,32 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
         <label className="file-picker small">Add stem WAVs<input type="file" accept=".wav,audio/wav" multiple aria-label="Add stem WAVs" onChange={add} /></label>
         <p className="fine-print">Each stem WAV up to {MAX_AUDIO_FILE_LABEL}. Every stem is decoded into memory, so several long stems need much more memory than one file.</p>
         {notes.length > 0 && <ul className="comparison-conditions" aria-label="Alignment notes">{notes.map(note => <li key={note}>{note}</li>)}</ul>}
-        {stems.length > 0 && (
+        {isOpen && stems.length > 0 && (
           <>
             <section className="stems-transport" aria-label="Stem transport">
               <button className="primary" onClick={play} disabled={state.playing}><span aria-hidden="true">▶</span> Play</button>
               <button onClick={() => act('pause')} disabled={!state.playing}><span aria-hidden="true">Ⅱ</span> Pause</button>
               <button onClick={() => act('stop')}><span aria-hidden="true">■</span> Stop</button>
               <label className="stems-seek">Position
-                <input type="range" min="0" max={state.duration} step="0.01" value={live.position} aria-valuetext={`${clock(live.position)} of ${clock(state.duration)}`} onChange={e => act('seek', Number(e.target.value))} />
+                <input type="range" min="0" max={state.duration} step="0.01" value={seekPreview ?? live.position}
+                  aria-valuetext={`${clock(seekPreview ?? live.position)} of ${clock(state.duration)}`}
+                  onPointerDown={e => {
+                    if (e.button !== 0) return;
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    seekPointer.current = e.pointerId;
+                    setSeekPreview(Number(e.currentTarget.value));
+                  }}
+                  onPointerUp={e => endSeek(e, true)} onPointerCancel={e => endSeek(e, false)} onLostPointerCapture={e => endSeek(e, false)}
+                  onChange={e => {
+                    const position = Number(e.target.value);
+                    if (seekPointer.current === null) act('seek', position);
+                    else setSeekPreview(position);
+                  }} />
               </label>
               <span role="timer" aria-label="Stem position">{clock(live.position)} / {clock(state.duration)}</span>
               <ListenSwitch value={listening} onChange={onListen} />
-              <span className="stems-master"><span className="fine-print" aria-hidden="true">Master</span><Meter label="Master output level" level={levels.master} /></span>
+              <span className="stems-master"><span className="fine-print" aria-hidden="true">Master mix</span><Meter label="Master output level" level={levels.master} /></span>
+              {levels.master?.peakDb >= 0 && <span className="stem-overload">Mix above 0 dBFS · monitor protected</span>}
               {masterLevel && <MasterLevel value={masterLevel.value} onChange={masterLevel.onChange} compact />}
             </section>
             <ul className="stem-strips">

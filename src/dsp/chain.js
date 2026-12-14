@@ -24,6 +24,8 @@ export const LIMITER_OVERSAMPLING = 8;
 const DETECTOR_BRANCHES = interpolationBranches(LIMITER_OVERSAMPLING);
 const BRANCH_COUNT = DETECTOR_BRANCHES.length;
 const DETECTOR_TAPS = Float64Array.from({ length: TAPS * BRANCH_COUNT }, (_, i) => DETECTOR_BRANCHES[i % BRANCH_COUNT][Math.floor(i / BRANCH_COUNT)]);
+// An interpolated sample is bounded by max(abs(history)) × sum(abs(coefficients)).
+const DETECTOR_BOUND = Math.max(1, ...DETECTOR_BRANCHES.map(branch => branch.reduce((sum, tap) => sum + Math.abs(tap), 0))) * (1 + 1e-12);
 
 // ---------- EQ ----------
 function bandState(band, sampleRate) {
@@ -162,7 +164,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
   const historyLength = TAPS + 1;
   const sums = new Float64Array(BRANCH_COUNT); // detector work area (no allocation per sample)
   const lim = {
-    history: Array.from({ length: channelCount }, () => new Float64Array(historyLength)),
+    history: Array.from({ length: channelCount }, () => new Float64Array(2 * historyLength)),
     historyAt: 0,
     wet: Array.from({ length: channelCount }, () => new Float64Array(latency + 1)),
     dry: Array.from({ length: channelCount }, () => new Float64Array(latency + 1)),
@@ -375,24 +377,26 @@ export function createChain(initialParams, sampleRate, channelCount) {
       lim.delayAt = read;
       let outL = lim.dry[0][read], outR = channelCount === 2 ? lim.dry[1][read] : 0;
       {
-        // Detector (always running): the history holds the last TAPS + 1 gained samples. It measures
-        // sample m = newest − HALF and the three interpolated points between m − 1 and m.
+        // Keep the detector warm through bypass. Mirroring the ring gives a contiguous FIR window.
         const h = lim.historyAt;
-        lim.history[0][h] = gl;
-        if (channelCount === 2) lim.history[1][h] = gr;
-        lim.historyAt = (h + 1) % historyLength;
-        let peak = 0;
+        const newest = h + historyLength;
+        lim.history[0][h] = lim.history[0][newest] = gl;
+        if (channelCount === 2) lim.history[1][h] = lim.history[1][newest] = gr;
+        lim.historyAt = h + 1 === historyLength ? 0 : h + 1;
+        const safeSample = lim.ceiling / DETECTOR_BOUND;
+        let peak = lim.ceiling;
         for (let c = 0; c < channelCount; c++) {
           const hist = lim.history[c];
-          const newest = h; // sample m + HALF
-          const m = (newest - HALF + historyLength) % historyLength;
-          const sample = Math.abs(hist[m]);
+          let i = newest - 1;
+          const end = newest - TAPS;
+          while (i >= end && Math.abs(hist[i]) <= safeSample) i--;
+          if (i < end) continue; // no phase in this window can request gain reduction
           sums.fill(0);
           for (let k = 0; k < TAPS; k++) {
-            const x = hist[(newest - 1 - k + 2 * historyLength) % historyLength]; // j + HALF − k with j = m − 1
+            const x = hist[newest - 1 - k];
             for (let b = 0, at = k * BRANCH_COUNT; b < BRANCH_COUNT; b++, at++) sums[b] += x * DETECTOR_TAPS[at];
           }
-          peak = Math.max(peak, sample);
+          peak = Math.max(peak, Math.abs(hist[newest - HALF]));
           for (let b = 0; b < BRANCH_COUNT; b++) if (Math.abs(sums[b]) > peak) peak = Math.abs(sums[b]);
         }
         const required = peak > lim.ceiling ? lim.ceiling / peak : 1;

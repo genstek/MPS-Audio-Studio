@@ -112,12 +112,12 @@ const isText = (v, max = 4000) => typeof v === 'string' && v.length <= max;
 // Validates a reply (local now, provider-origin later). Unknown top-level fields are refused; an
 // action may only claim `executable` for a capability that really is executable.
 const REPLY_KEYS = ['schema', 'version', 'provider', 'intent', 'explanation', 'evidence', 'actions', 'risks', 'unsupported', 'cases', 'context'];
-export function validateReply(reply) {
+export function validateReply(reply, { requireConnected = true } = {}) {
   const fail = m => { throw new ChatContractError(m); };
   if (!reply || typeof reply !== 'object' || Array.isArray(reply)) fail('A reply must be an object.');
   for (const key of Object.keys(reply)) if (!REPLY_KEYS.includes(key)) fail(`Unknown reply field “${key}”.`);
   if (reply.schema !== `${CHAT_SCHEMA}-reply` || reply.version !== CHAT_VERSION) fail('Unsupported reply schema.');
-  if (!providerById(reply.provider)?.connected) fail('The reply names a provider that is not connected.');
+  if (!providerById(reply.provider) || (requireConnected && !providerById(reply.provider).connected)) fail('The reply names a provider that is not connected.');
   if (!isText(reply.explanation) || !reply.explanation.trim()) fail('A reply needs an explanation.');
   for (const field of ['evidence', 'actions', 'risks', 'unsupported', 'cases']) if (!Array.isArray(reply[field])) fail(`Reply ${field} must be a list.`);
   for (const e of reply.evidence) {

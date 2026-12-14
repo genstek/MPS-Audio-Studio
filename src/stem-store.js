@@ -44,6 +44,7 @@ export function createStemStore({ setTimer = setInterval, clearTimer = clearInte
     subscribeLive(listener) { liveListeners.add(listener); return () => liveListeners.delete(listener); },
     get: () => state,
     getStems: () => state.stems,
+    getPlaying: () => state.playing,
     getLive: () => live,
     refresh,
     // Calls one method of the session (setGain, setPan, setMute, setSolo, setOffset, remove, pause,

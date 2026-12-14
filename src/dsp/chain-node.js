@@ -45,7 +45,10 @@ export async function createChainNode(context, params, channelCount) {
         node.port.postMessage({ type: 'params', id, params: next });
       });
     },
-    onMeters(listener) { onMeters = listener; },
+    onMeters(listener) {
+      onMeters = listener ?? (() => {});
+      node.port.postMessage({ type: 'meters', enabled: Boolean(listener) });
+    },
     // Clears all states (no stale reverb tail after unload or replacement, LAS-64).
     reset() { node.port.postMessage({ type: 'reset' }); },
   };
