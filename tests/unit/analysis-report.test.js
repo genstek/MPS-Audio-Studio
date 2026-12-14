@@ -222,3 +222,21 @@ test('different noise input still gives only finite numbers or null in the JSON'
   };
   walk(json);
 });
+
+describe('measurement context provenance', () => {
+  test('whole-file report without a timeline names why none is present', () => {
+    const json = buildReportJson(makeReport(), { analyzedAt: new Date('2026-11-11T04:30:15.250Z'), timeZone: { name: 'UTC', utcOffsetMinutes: 0 } });
+    expect(json.measurementContext.schema).toBe('mps-measurement-context/v1');
+    expect(json.measurementContext.scope).toBe('whole-file');
+    expect(json.measurementContext.timeline).toBeNull();
+    expect(json.measurementContext.timelineUnavailableReason).toMatch(/No timeline/);
+  });
+  test('a timeline adds its version, windows, bands and thresholds, counts only', () => {
+    const timeline = { version: 'mps-timeline-1', hopSeconds: 1, windowSeconds: { spectral: 2 }, points: [{}, {}], spectral: [{}], markers: [], notes: ['n'] };
+    const json = buildReportJson({ ...makeReport(), timeline }, { analyzedAt: new Date('2026-11-11T04:30:15.250Z'), timeZone: { name: 'UTC', utcOffsetMinutes: 0 } });
+    const t = json.measurementContext.timeline;
+    expect([t.algorithm, t.points, t.spectralWindows, t.markers]).toEqual(['mps-timeline-1', 2, 1, 0]);
+    expect(t.bands).toHaveLength(6);
+    expect(t.markerThresholds.maxMarkers).toBe(40);
+  });
+});

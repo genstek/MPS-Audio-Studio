@@ -3,9 +3,38 @@
 // anywhere. The report carries the file's base name and SHA-256 only, never a path or audio bytes.
 import { MEASUREMENTS } from './dsp/analysis.js';
 import { displayRows, describeInput } from './analysis-display.js';
+import { BANDS, THRESHOLDS } from './dsp/timeline-analysis.js';
 
 export const REPORT_SCHEMA = 'mps-track-analysis/v1';
 export const APP_NAME = 'MPS Audio Studio';
+export const CONTEXT_SCHEMA = 'mps-measurement-context/v1';
+
+// Provenance of the numbers: which algorithm versions, windows and thresholds produced them and whether
+// they cover the whole file, one segment, and a timeline. Read from the existing report only; the
+// timeline series is already bounded (hop grows with duration, at most maxWindows points).
+export function buildMeasurementContext(report) {
+  const { input, timeline } = report;
+  const total = num(input.fileDuration ?? input.duration);
+  const segment = Boolean(input.segment) && num(input.segment.start) !== null && num(input.segment.end) !== null && total !== null
+    && (input.segment.start > 1e-6 || input.segment.end < total - 1e-6);
+  return {
+    schema: CONTEXT_SCHEMA,
+    scope: segment ? 'segment' : 'whole-file',
+    analysisAlgorithm: text(report.version),
+    timeline: timeline ? {
+      algorithm: text(timeline.version),
+      hopSeconds: num(timeline.hopSeconds),
+      windowSeconds: { ...timeline.windowSeconds },
+      points: timeline.points.length,
+      spectralWindows: timeline.spectral.length,
+      markers: timeline.markers.length,
+      bands: BANDS.map(b => ({ id: b.id, fromHz: b.from, toHz: b.to })),
+      markerThresholds: { ...THRESHOLDS },
+      notes: [...timeline.notes],
+    } : null,
+    timelineUnavailableReason: timeline ? null : (segment ? 'A segment was analysed; the timeline covers whole files only.' : 'No timeline was requested for this analysis.'),
+  };
+}
 
 // Finite numbers pass through; NaN, ±Infinity, undefined and non-numbers become null ("not measured").
 const num = value => (typeof value === 'number' && Number.isFinite(value) ? value : null);
@@ -45,6 +74,7 @@ export function buildReportJson(report, { analyzedAt, timeZone = timeZoneOf(anal
       utcOffsetMinutes: timeZone.utcOffsetMinutes,
       definitions: Object.fromEntries(Object.entries(MEASUREMENTS)),
     },
+    measurementContext: buildMeasurementContext(report),
     source: { fileName: baseName(input.name), sha256: text(input.sha256), sizeBytes: num(input.bytes) },
     media: {
       sampleRateHz: num(input.sampleRate),
