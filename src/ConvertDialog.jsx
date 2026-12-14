@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { startRender } from './render-client.js';
 import { readWavHeader } from './dsp/wav-decode.js';
 import { SUPPORTED_RATES, checkConversion } from './dsp/resample.js';
+import { readConvertSettings, writeConvertSettings } from './convert-settings.js';
 
 const num = value => value.toLocaleString('en-US');
 const mib = bytes => `${(bytes / 1048576).toFixed(1)} MiB`;
@@ -9,14 +10,18 @@ const mib = bytes => `${(bytes / 1048576).toFixed(1)} MiB`;
 // LAS-127 (Phase 2): track-level Convert. Shows the track's real source format (read from the
 // file header), lets the user pick a destination rate and bit depth, shows the predicted result,
 // and renders through the same worker as Export (convert only: no chain). Non-destructive: the
-// source file and the session are untouched; the converted WAV is a separate download, so there
-// is nothing to apply or undo in the project.
-export function ConvertDialog({ file }) {
+// source file on the device is never modified. The converted WAV can be saved as a separate
+// download and/or applied to the session (the track is swapped for the converted copy in memory);
+// Undo restores the original file. Target rate and bit depth are remembered in this browser.
+export function ConvertDialog({ file, conversion, onApply, onUndo }) {
   const dialog = useRef(null);
   const job = useRef(null);
   const [read, setRead] = useState({ file: null });
-  const [targetRate, setTargetRate] = useState(96000);
-  const [bitDepth, setBitDepth] = useState(24);
+  const [saved] = useState(readConvertSettings);
+  const [targetRate, setTargetRate] = useState(saved.targetRate);
+  const [bitDepth, setBitDepth] = useState(saved.bitDepth);
+  const [applying, setApplying] = useState(false);
+  useEffect(() => { writeConvertSettings({ targetRate, bitDepth }); }, [targetRate, bitDepth]);
   const [state, setState] = useState({ phase: 'idle' });
   const [download, setDownload] = useState(null);
 
@@ -57,12 +62,30 @@ export function ConvertDialog({ file }) {
     current.result.then(({ report, bytes }) => {
       if (job.current !== current) return;
       job.current = null;
-      setDownload({ url: URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })), name: report.name, file, targetRate, bitDepth });
+      setDownload({ url: URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' })), name: report.name, bytes, file, targetRate, bitDepth });
       setState({ phase: 'done', report });
     }, failure => {
       if (failure.name === 'AbortError') setState({ phase: 'cancelled' });
       else if (job.current === current) setState({ phase: 'error', message: failure.message });
     });
+  }
+
+  async function apply() {
+    setApplying(true);
+    try {
+      await onApply(new File([download.bytes], download.name, { type: 'audio/wav' }));
+      setDownload(null);
+      setState({ phase: 'applied' });
+    } finally { setApplying(false); }
+  }
+
+  async function undo() {
+    setApplying(true);
+    try {
+      await onUndo();
+      setDownload(null);
+      setState({ phase: 'undone' });
+    } finally { setApplying(false); }
   }
 
   function cancel() {
@@ -73,7 +96,7 @@ export function ConvertDialog({ file }) {
   const running = state.phase === 'running';
   const fresh = download && download.file === file && download.targetRate === targetRate && download.bitDepth === bitDepth;
   const report = fresh && state.phase === 'done' ? state.report : null;
-  const status = running ? state.stage : state.phase === 'cancelled' ? 'Conversion cancelled.' : report ? 'Conversion ready.' : state.phase === 'done' ? 'Settings changed since the conversion; convert again.' : '';
+  const status = running ? state.stage : state.phase === 'cancelled' ? 'Conversion cancelled.' : report ? 'Conversion ready.' : state.phase === 'applied' ? 'Applied: the session now uses the converted copy.' : state.phase === 'undone' ? 'Undone: the original file is back.' : state.phase === 'done' ? 'Settings changed since the conversion; convert again.' : '';
   return (
     <>
       <button type="button" className="convert-button" onClick={() => dialog.current.showModal()}>Convert</button>
@@ -105,7 +128,7 @@ export function ConvertDialog({ file }) {
         </fieldset>
         {plan?.noop && <p className="fine-print">The target rate equals the source rate: only the bit depth changes (no resampling).</p>}
         {source && plan && !plan.noop && <p className="fine-print">{targetRate > source.sampleRate ? 'Upsampling adds no detail above the source\'s bandwidth.' : 'Downsampling removes content above the new Nyquist frequency.'} Pitch and duration are unchanged. The mastering chain is not applied.</p>}
-        <p className="fine-print">Non-destructive: the source file and your session are not modified. The converted WAV is a separate download, so there is nothing to apply or undo.</p>
+        <p className="fine-print">Non-destructive: the source file on your device is never modified. Save the converted WAV as a separate download, or Apply it to replace this track in the session (Undo restores the original). Your rate and bit depth choices are remembered in this browser.</p>
         {planError && <p className="account-error" role="alert">{planError}</p>}
         <p className="account-status" role="status">{status}</p>
         {running && <progress max={1} value={state.fraction} aria-label="Conversion progress" />}
@@ -125,6 +148,8 @@ export function ConvertDialog({ file }) {
           {running
             ? <button type="button" onClick={cancel}>Cancel conversion</button>
             : <button type="button" className="primary" onClick={run} disabled={!source || !plan}>{report ? 'Convert again' : 'Convert'}</button>}
+          {report && <button type="button" onClick={apply} disabled={applying}>Apply to track</button>}
+          {conversion && <button type="button" onClick={undo} disabled={applying || running}>Undo conversion</button>}
           {report && <a className="button-link" href={download.url} download={download.name}>Save {download.name}</a>}
         </div>
       </dialog>
