@@ -90,8 +90,9 @@ export function measureLevels(path, format, signal) {
   return new Promise((resolve, reject) => {
     const stream = createReadStream(path, { start: dataOffset, end: dataOffset + dataSize - 1, highWaterMark: 1 << 20 });
     const abort = () => stream.destroy(new Error(signal.reason ?? 'aborted'));
-    if (signal.aborted) return abort();
-    signal.addEventListener('abort', abort, { once: true });
+    // Already aborted: the handlers below must still be attached, or the error goes unhandled.
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
     stream.on('data', chunk => {
       const buffer = carry.length ? Buffer.concat([carry, chunk]) : chunk;
       const whole = buffer.length - (buffer.length % blockAlign);
