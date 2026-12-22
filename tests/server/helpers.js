@@ -6,14 +6,16 @@ import { startServer } from '../../server/app.js';
 export const ORIGIN = 'http://studio.test';
 
 // A real server on a random port with its own data folder, a controllable clock and captured logs.
-export async function startTestServer(overrides = {}, { scryptCost = 1024 } = {}) {
+// No test server can reach an AI provider: without a fake transport its first request fails the test.
+const NO_NETWORK = { fetchImpl: () => { throw new Error('A test tried to contact an AI provider.'); } };
+export async function startTestServer(overrides = {}, { scryptCost = 1024, aiTransport = NO_NETWORK } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'mps-server-'));
   const clock = { now: Date.UTC(2026, 9, 29, 12) };
   const logs = [];
   const server = await startServer({
     host: '127.0.0.1', port: 0, dataDir, resetData: false, devEndpoints: true, cookieSecure: false,
     allowedOrigins: [ORIGIN], appUrl: ORIGIN, limitScale: 1, ...overrides,
-  }, { now: () => clock.now, scryptCost, log: line => logs.push(line) });
+  }, { now: () => clock.now, scryptCost, log: line => logs.push(line), aiTransport });
   return {
     ...server, clock, logs, dataDir,
     async stop() {

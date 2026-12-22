@@ -11,6 +11,8 @@ export const LIMITS = {
   registerPerIp: { limit: 10, windowMs: HOUR, perIp: true },
   mailPerEmail: { limit: 3, windowMs: HOUR },
   mailPerIp: { limit: 20, windowMs: HOUR, perIp: true },
+  aiPreparePerUser: { limit: 30, windowMs: 15 * MINUTE },
+  aiSendPerUser: { limit: 10, windowMs: 15 * MINUTE },
   tokenPerIp: { limit: 30, windowMs: 15 * MINUTE, perIp: true },
 };
 

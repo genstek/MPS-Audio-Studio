@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { aiConfigFromEnv } from './ai/config.js';
 import { MAX_AUDIO_FILE_BYTES } from '../src/file-limits.js';
 
 // Stands in for a future external processing service; it keeps what it "receives" in a table.
@@ -26,6 +27,8 @@ export function configFromEnv(env = process.env) {
     limitScale: Number(env.MPS_LIMIT_SCALE ?? 1),
     // Per-file upload limit (LAS-71): 250 MiB = 262,144,000 bytes, the studio's own file limit.
     maxUploadBytes: Number(env.MPS_MAX_UPLOAD_BYTES ?? MAX_AUDIO_FILE_BYTES),
+    // AI gateway (LAS-121/165): null, so off, unless the operator turns it on (docs/ai/GATEWAY.md).
+    ai: aiConfigFromEnv(env),
     // No external service is configured. A local stand-in can be enabled for tests (LAS-24).
     externalRecipients: env.MPS_TEST_RECIPIENT === '1' ? [TEST_RECIPIENT] : [],
   };

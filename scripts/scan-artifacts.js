@@ -16,7 +16,7 @@ const RULES = [
   { id: 'download-signature', level: 'warning', pattern: /[?&]sig=[\w-]{43}/g },
 ];
 // Strings that only the server should contain; finding them in dist/ means server code leaked into the bundle.
-const SERVER_ONLY = ['server-secret', 'node:sqlite', 'password_hash', 'MPS_DATA_DIR', 'scrypt('];
+const SERVER_ONLY = ['server-secret', 'node:sqlite', 'password_hash', 'MPS_DATA_DIR', 'MPS_AI_GATEWAY', 'x-goog-api-key', 'scrypt('];
 
 // Minimal ZIP reader (stored and deflated entries) for reports and traces.
 function* zipEntries(buffer, depth = 0) {

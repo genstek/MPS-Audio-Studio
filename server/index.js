@@ -28,5 +28,5 @@ const log = line => {
   console.log(line);
   if (logFile) appendFileSync(logFile, `${line}\n`);
 };
-const { url } = await startServer(config, { log });
+const { url } = await startServer(config, { log, aiTransport: { fetchImpl: fetch } });
 console.log(`MPS account server on ${url} (data: ${config.dataDir}${config.devEndpoints ? ', development endpoints on' : ''})`);

@@ -141,6 +141,20 @@ export const MIGRATIONS = [
      created_at INTEGER NOT NULL
    );
    CREATE INDEX decisions_owner ON decisions(owner_id, created_at);`,
+  // LAS-121/165: tokens and requests per day, for the AI limits. Counts only: no text, no model answer.
+  // The total has no user, so deleting an account cannot reset the server's daily budget.
+  `CREATE TABLE ai_usage (
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     day INTEGER NOT NULL,
+     provider TEXT NOT NULL,
+     tokens INTEGER NOT NULL,
+     requests INTEGER NOT NULL,
+     PRIMARY KEY (user_id, day, provider)
+   );
+   CREATE TABLE ai_usage_total (
+     day INTEGER PRIMARY KEY,
+     tokens INTEGER NOT NULL
+   );`,
 ];
 
 export function openDatabase(path) {
