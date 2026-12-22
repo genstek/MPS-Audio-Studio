@@ -108,6 +108,31 @@ test('LAS-160: dragging a graphic fader maps pointer to gain, and thumb, value a
   }
 });
 
+test('#81: a graphic fader is a clean track with a metal cap; its marks line up with the cap at +12, 0 and −12 dB', async ({ page }, testInfo) => {
+  const eq = await openPreview(page);
+  await eq.getByRole('button', { name: 'Graphic', exact: true }).click();
+  await eq.getByRole('button', { name: 'Set up 10 graphic bands' }).click();
+  for (const skin of ['A · Graphite rack', 'B · Warm console']) {
+    await eq.getByRole('button', { name: skin }).click();
+    const fader = eq.getByRole('slider', { name: '1000 Hz gain', exact: true });
+    const centre = async () => {
+      const [cap, box] = [await fader.locator('.graphic-fader-thumb').boundingBox(), await fader.boundingBox()];
+      expect(Math.abs(cap.x + cap.width / 2 - (box.x + box.width / 2))).toBeLessThanOrEqual(0.5); // centred on the track
+      return cap.y + cap.height / 2 - box.y;
+    };
+    await fader.press('Home');
+    expect(await centre()).toBeCloseTo(150, 0);
+    await fader.press('End');
+    expect(await centre()).toBeCloseTo(6, 0);
+    await fader.dblclick();
+    expect(await centre()).toBeCloseTo(78, 0);
+    // No grid behind the row: the only lines are each fader's own marks.
+    expect(await eq.locator('.graphic-faders').evaluate(row => getComputedStyle(row).backgroundImage)).toBe('none');
+  }
+  await eq.getByRole('slider', { name: '250 Hz gain', exact: true }).press('PageUp');
+  await eq.screenshot({ path: testInfo.outputPath('graphic-faders.png') });
+});
+
 test('LAS-58: Graphic EQ and layout chooser are reachable with no query flag; parametric editing remains', async ({ page }) => {
   const eq = await openPreview(page);
   await expect(eq.getByRole('group', { name: 'Processor layout' })).toBeVisible();
