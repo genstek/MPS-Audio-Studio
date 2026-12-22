@@ -41,7 +41,7 @@ export function MixerPanel({ chain, engine, track, sampleRate, listening, onList
   const [selected, setSelected] = useState('eq');
   const top = useRef(0);
   top.current = Math.max(top.current, ...Object.values(windows).map(w => w.z ?? 0)); // eslint-disable-line react-hooks/refs -- keeps new z values above restored ones
-  const { params, update, undo, redo, canUndo, canRedo, replace, warnings, problem } = chain;
+  const { params, update, undo, redo, canUndo, canRedo, undoModules, redoModules, replace, warnings, problem } = chain;
   const active = Boolean(track);
 
   const openEditor = useCallback(name => setWindows(all => {
@@ -94,8 +94,8 @@ export function MixerPanel({ chain, engine, track, sampleRate, listening, onList
   // Editors cover part of the page, so they carry their own Undo/Redo and Original/Processed switch.
   const history = (
     <span className="history-buttons with-help">
-      <button className="heading-button" onClick={undo} disabled={!canUndo}>Undo</button>
-      <button className="heading-button" onClick={redo} disabled={!canRedo}>Redo</button>
+      <button className="heading-button" onClick={undo} disabled={!canUndo} title={canUndo ? `Undo the last change (${undoModules.join(', ') || 'settings'})` : undefined}>Undo</button>
+      <button className="heading-button" onClick={redo} disabled={!canRedo} title={canRedo ? `Redo the next change (${redoModules.join(', ') || 'settings'})` : undefined}>Redo</button>
       <HelpTip id="mixer.undo" />
     </span>
   );
