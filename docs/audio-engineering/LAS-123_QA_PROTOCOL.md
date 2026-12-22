@@ -12,10 +12,12 @@ Suite: `tests/unit/las123-qa.test.js` (Vitest). A skipped test is NOT_RUN, never
 | True peak (inter-sample peak) at 44.1/48/96 kHz | IA-21 | Automated | `DSP math` |
 | Section time alignment (step located within one 100 ms hop, all rates; reproducible) | IA-02 | Automated for the segment-analysis primitive only | `section time alignment` |
 | Spectral gap measured at the correct section | IA-03 | Automated (measurement only) | `spectral measurement` |
-| Gap labelled "possible arrangement change", no auto boost; mismatched reference alignment | IA-03, IA-19 | **NOT_RUN** — LAS-173, LAS-122 | skipped |
+| Gap labelled as a possible change of arrangement, no EQ offered for it | IA-03 | Automated | `spectral measurement` |
+| Stem-aware gap advice; mismatched reference alignment | IA-03, IA-19 | **NOT_RUN** — not implemented | skipped |
 | Pan motion vs phase fault; L=−R burst local vs whole-file; centred mono | IA-05/06/07 | Automated at metric level | `pan motion vs phase fault` |
 | Stem offset recovery (+47 ms, primitive) | IA-10 | Automated primitive only | same |
-| Stereo-stage advice ignores intentional pan; stem alignment proposal | IA-05, IA-10 | **NOT_RUN** — LAS-128, LAS-122 | skipped |
+| Timeline ignores pan automation as a phase risk, flags only L=−R windows | IA-05 | Automated | `pan motion vs phase fault` |
+| Stem alignment proposal | IA-10 | **NOT_RUN** — not implemented | skipped |
 | Silent / short / invalid / truncated source, NaN/Inf input | IA-04 | Automated | `invalid, silent and short` |
 | False positives on clean tone | — | Automated (minimal) | `false positives` |
 | Metadata precision, 16/24-bit headers, independent byte-level WAV readback | IA-01, IA-18 | Automated (independent RIFF reader in the test) | `metadata precision` |
@@ -23,9 +25,10 @@ Suite: `tests/unit/las123-qa.test.js` (Vitest). A skipped test is NOT_RUN, never
 | Clipping counted on export; limiter keeps export unclipped | — | Automated | same |
 | No EQ reset at 30–60 s (76 s continuous render, −12 dB bell steady within 0.05 dB) | IA-15 | Automated offline render only | `no 30–60 s EQ reset` |
 | Preview → Reject; Apply is one undo step; Undo/Redo exact; stale revision/track/project; out-of-bounds proposal | IA-15, IA-16 | Automated at the state-machine level (undo stack modelled in the test, not the React hook) | `Preview → Reject → Apply → Undo` |
-| Preview/Apply/Undo through real UI during playback; live (worklet) 30–60 s | IA-15 | **NOT_RUN** — LAS-120 | skipped / manual |
-| Intentional-pan annotation persists | IA-13 | **NOT_RUN** — LAS-122 | skipped |
-| Saved report JSON / PDF | — | **NOT_RUN** — LAS-172 | skipped |
+| Preview/Reject/Apply/Undo through the real UI | IA-15 | Automated: `tests/e2e/coproducer.spec.js` | e2e |
+| Live (worklet) playback for 30–60 s | IA-15 | **NOT_RUN** | manual |
+| Intentional-pan annotation persists | IA-13 | Automated, also through the UI: `tests/e2e/marker-intent.spec.js` | `Preview → Reject → Apply → Undo` |
+| Saved report JSON / PDF | — | Automated, files re-opened in `tests/e2e/analysis-report.spec.js` | `report save` |
 | No upload | — | Existing e2e: `tests/e2e/local-only.spec.js`, `privacy.spec.js` (not new in this PR) | existing |
 | 7.1.4, vocal delay overlap, stem bleed, monitor-only EQ parity, 250 MB cancel | IA-08/09/11/14/17/20/22 | **NOT_RUN** — no implementation / out of LAS-123 scope | — |
 
