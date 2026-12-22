@@ -1,5 +1,6 @@
 import { renderChain } from './chain.js';
 import { defaultChain, validateChain } from './chain-params.js';
+import { resample, resampledFrames } from './resample.js';
 import { applyStemWidth, measureLowBand, measureStereo, validateStemWidth } from './stem-width.js';
 
 // Offline stem master (LAS-35): the same signal path as the live stem session (LAS-34), computed
@@ -37,13 +38,36 @@ export function pan(channels, value) {
 
 export const audible = (stem, stems) => !stem.mute && (!stems.some(s => s.solo) || stem.solo);
 
+// Stems recorded at different rates (LAS-126): every stem is brought to the highest rate among them
+// with the band-limited converter the export uses, so no stem loses bandwidth. Stems already at that
+// rate keep their exact samples. A muted or not soloed stem is not heard, so only its length counts.
+// stems carry offsetSeconds; the result carries offsetFrames at the common rate.
+export function unifyRates(stems, { bitDepth = 24, onProgress = () => {} } = {}) {
+  const sampleRate = stems.reduce((highest, stem) => Math.max(highest, stem.sampleRate), 0);
+  const converted = [];
+  const unified = stems.map((stem, i) => {
+    const offsetFrames = Math.round(stem.offsetSeconds * sampleRate);
+    if (stem.sampleRate === sampleRate) return { ...stem, offsetFrames };
+    let channels;
+    if (audible(stem, stems)) {
+      channels = resample(stem.channels, stem.sampleRate, sampleRate, { bitDepth, onProgress: fraction => onProgress(`Converting ${stem.name} to ${sampleRate.toLocaleString('en-US')} Hz…`, (i + fraction) / stems.length) });
+      converted.push({ name: stem.name, from: stem.sampleRate, to: sampleRate });
+    } else {
+      const frames = resampledFrames(stem.channels[0].length, stem.sampleRate, sampleRate);
+      channels = stem.channels.map(() => new Float32Array(frames));
+    }
+    return { ...stem, sampleRate, channels, offsetFrames };
+  });
+  return { stems: unified, converted };
+}
+
 // stems: [{ name, sampleRate, channels: Float32Array[] (1 or 2), offsetFrames, gainDb, pan, mute,
 // solo, params (mps-chain) }]; master: mps-chain. Returns the combined master and each audible
 // strip's output (after its chain, gain, pan and offset; before the master), all session-long.
 export function renderStemMix({ stems, master, onProgress = () => {} }) {
   if (!stems.length) throw new StemRenderError('Add stems first.');
   const rates = [...new Set(stems.map(stem => stem.sampleRate))];
-  if (rates.length > 1) throw new StemRenderError(`Rendering needs one sample rate for all stems; these have ${rates.map(r => `${r} Hz`).join(' and ')}. Convert them to one rate first (playback resamples, rendering does not).`);
+  if (rates.length > 1) throw new StemRenderError(`Rendering needs one sample rate for all stems; these have ${rates.map(r => `${r} Hz`).join(' and ')}. Convert them with unifyRates() first.`);
   const wide = stems.find(stem => stem.channels.length > 2);
   if (wide) throw new StemRenderError(`${wide.name} has ${wide.channels.length} channels; rendering supports mono and stereo stems.`);
   const sampleRate = rates[0];

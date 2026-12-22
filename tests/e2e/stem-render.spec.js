@@ -70,7 +70,7 @@ test('LAS-35: live stem playback through per-stem chains equals the offline rend
   expect(result.largest).toBeLessThan(1e-4);
 });
 
-test('LAS-35: per-stem chains, stem master render, exact downloads, session recall and refusal of mixed rates', async ({ page }, testInfo) => {
+test('LAS-35: per-stem chains, stem master render, exact downloads, session recall and conversion of mixed rates', async ({ page }, testInfo) => {
   test.setTimeout(120_000);
   await page.goto('/');
   const files = {
@@ -148,11 +148,18 @@ test('LAS-35: per-stem chains, stem master render, exact downloads, session reca
   await expect(strip('bass').getByRole('button', { name: 'Mute' })).toHaveAttribute('aria-pressed', 'true');
   await expect(strip('vocal')).toContainText('Chain: from vocal-eq.json');
 
-  // Mixed sample rates: playback resamples, rendering refuses with the reason.
+  // Mixed sample rates: the 44.1 kHz stems are converted to 48 kHz, and the page says so.
   await dialog.getByLabel('Add stem WAVs').setInputFiles({ name: 'pad.wav', mimeType: 'audio/wav', buffer: makeWav({ seconds: 2, channels: 2, sampleRate: 48000 }) });
   await expect(dialog.getByRole('status')).toHaveText('4 stems · 0:04.0');
   await dialog.getByRole('button', { name: 'Render stem master' }).click();
-  await expect(dialog.getByRole('alert')).toHaveText(/^Rendering needs one sample rate for all stems; these have 44100 Hz and 48000 Hz\./);
+  await expect(dialog.getByText(/^Sample rate converted before rendering: /)).toContainText('drums.wav (44,100 → 48,000 Hz)', { timeout: 60_000 });
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  const mixedDownload = page.waitForEvent('download');
+  await table.getByRole('button', { name: 'Save stem-master.wav' }).click();
+  const mixed = await mixedDownload;
+  await mixed.saveAs(testInfo.outputPath('mixed-master.wav'));
+  const bytes = readFileSync(testInfo.outputPath('mixed-master.wav'));
+  expect(decodeWav(arrayBuffer(bytes))).toMatchObject({ sampleRate: 48000, channels: 2, frames: 192000 });
   await strip('pad').getByRole('button', { name: 'Remove pad.wav' }).click();
   await expect(dialog.getByRole('status')).toHaveText('3 stems · 0:04.0');
 });

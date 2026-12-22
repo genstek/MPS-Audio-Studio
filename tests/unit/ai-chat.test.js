@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { analyze } from '../../src/dsp/analysis.js';
+import { analyzeTimeline } from '../../src/dsp/timeline-analysis.js';
+import { intentOf } from '../../src/marker-intent.js';
 import { renderChain } from '../../src/dsp/chain.js';
 import { defaultChain } from '../../src/dsp/chain-params.js';
 import { chainRevision } from '../../src/ai/eq-proposal.js';
@@ -119,6 +121,43 @@ describe('local responder only reports what was measured', () => {
     const providers = respondLocally('use Grok', contextFor());
     expect(providers.evidence.filter(e => /Not connected/.test(e.value))).toHaveLength(4);
     expect(respondLocally('write me a poem', contextFor()).explanation).toMatch(/cannot answer/);
+  });
+});
+
+describe('#147 answers from the timeline of the original', () => {
+  const rate = 8000, seconds = 12;
+  const left = Float32Array.from({ length: rate * seconds }, (_, n) => 0.3 * Math.sin((2 * Math.PI * 300 * n) / rate));
+  const right = left.map((v, n) => (n >= 6 * rate && n < 9 * rate ? -v : v));
+  const report = { ...analyze([left, right], rate), timeline: analyzeTimeline([left, right], rate) };
+  const contextOf = (extra = {}) => buildChatContext({ track: { sampleRate: rate, channels: 2, duration: seconds }, file, analysis: { file, report }, mediaId: 'm', ...extra });
+
+  test('a position is answered with what was measured in its window, with source and scope', () => {
+    const reply = respondLocally('Go to 0:07', contextOf());
+    const rows = reply.evidence.filter(e => e.kind === 'measured');
+    expect(rows.find(r => r.label.startsWith('L/R correlation')).value).toBe('−1.00');
+    for (const row of rows) {
+      expect(row.label).toMatch(/0:0\d–0:0\d$/);
+      expect(row.provenance).toMatchObject({ source: 'original', algorithm: report.timeline.version, scope: expect.stringMatching(/2 s window/) });
+    }
+    expect(respondLocally('Go to 0:02', contextOf()).evidence.find(r => r.label.startsWith('L/R correlation')).value).toBe('1.00');
+    expect(respondLocally('Go to 9:59', contextOf()).evidence).toEqual([]);
+  });
+
+  test('the stereo answer names the weakest section and can go there', () => {
+    const row = respondLocally('Is it mono compatible?', contextOf()).evidence.find(e => e.label.startsWith('Lowest L/R correlation'));
+    expect(row.value).toBe('−1.00');
+    expect(row.atSeconds).toBeGreaterThanOrEqual(6);
+    expect(row.atSeconds).toBeLessThan(9);
+  });
+
+  test('intentional markers are left out of the marker list and never sent out by name', () => {
+    const all = respondLocally('Show the timeline markers', contextOf()).evidence;
+    const intents = report.timeline.markers.map(intentOf);
+    const reply = respondLocally('Show the timeline markers', contextOf({ intents }));
+    expect(all.length).toBeGreaterThan(0);
+    expect(reply.evidence).toEqual([]);
+    expect(reply.explanation).toMatch(/marked as intentional/);
+    expect(JSON.stringify(outboundPreview(contextOf({ intents }), 'x'))).not.toMatch(/intentional|markers/i);
   });
 });
 

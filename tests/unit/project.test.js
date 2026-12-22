@@ -40,6 +40,19 @@ describe('LAS-128 per-stem width in projects', () => {
   });
 });
 
+describe('LAS-173 marker notes in projects', () => {
+  const intents = [{ kind: 'balance-offset', band: null, side: 'left', start: 10, end: 14 }];
+  test('notes are saved and reopened; a project without them stays exactly as it was', () => {
+    expect(parseProject(serializeProject({ ...sample(), annotations: { intents } })).annotations).toEqual({ intents });
+    expect(serializeProject(sample())).not.toContain('annotations');
+    expect(() => parseProject(JSON.stringify({ ...JSON.parse(serializeProject(sample())), annotations: { intents: [{ kind: 'x' }] } }))).toThrow(ProjectFileError);
+  });
+  test('marking a marker is an unsaved change', () => {
+    const key = notes => projectKey({ project: { id: 'p', name: 'A' }, stems: [], chain: null, listening: 'processed', windowLayout: {}, intents: notes });
+    expect(key(intents)).not.toBe(key([]));
+  });
+});
+
 describe('LAS-69 project files', () => {
   test('save → open round trip keeps every value; the text is stable', () => {
     const text = serializeProject(sample());

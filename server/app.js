@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { aiRoutes } from './ai/gateway.js';
 import { openDatabase } from './db.js';
 import { HttpError, parseCookies, readJson, send } from './http.js';
 import { LIMITS, createLimiter } from './limits.js';
@@ -32,7 +33,7 @@ function loadSecret(dataDir) {
 }
 
 // Builds the account server. `now` and `scryptCost` can be replaced in tests.
-export function createApp(config, { now = () => Date.now(), scryptCost = SCRYPT_COST, log = line => console.log(line) } = {}) {
+export function createApp(config, { now = () => Date.now(), scryptCost = SCRYPT_COST, log = line => console.log(line), aiTransport = {} } = {}) {
   mkdirSync(config.dataDir, { recursive: true });
   const db = openDatabase(join(config.dataDir, 'studio.sqlite'));
   const secret = loadSecret(config.dataDir);
@@ -259,6 +260,7 @@ export function createApp(config, { now = () => Date.now(), scryptCost = SCRYPT_
   privacyRoutes({ route, db, now, config, requireUser, audit, library, limit, clearSessionCookie: () => sessionCookie('', 0) });
   referenceRoutes({ route, db, now, requireUser, audit });
   presetRoutes({ route, db, now, requireUser, audit });
+  aiRoutes({ route, db, now, config, requireUser, audit, limit, transport: aiTransport });
 
   // Protected-route probe used by tests and the UI: proves the session is accepted server-side.
   route('GET', /^\/api\/account$/, ({ request }) => ({ body: { email: requireUser(request).email } }));

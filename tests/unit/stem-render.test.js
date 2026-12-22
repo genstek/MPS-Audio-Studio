@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { defaultChain, editBand, validateChain } from '../../src/dsp/chain-params.js';
-import { bypassChain, pan, renderStemMix, StemRenderError } from '../../src/dsp/stem-render.js';
+import { bypassChain, pan, renderStemMix, StemRenderError, unifyRates } from '../../src/dsp/stem-render.js';
 import { renderChain } from '../../src/dsp/chain.js';
 
 const RATE = 44100;
@@ -84,4 +84,38 @@ test('a short stem\'s chain tail runs on to the end of the session instead of be
   const x = (0 + 1) / 2;
   for (const n of [450, 499, 500, 800, 2000, 3999]) expect(strip[n]).toBeCloseTo(expected[n] * Math.cos((x * Math.PI) / 2), 6);
   expect(Math.max(...strip.subarray(500).map(Math.abs))).toBeGreaterThan(1e-4);
+});
+
+describe('LAS-127 stems with different sample rates', () => {
+  const tone = (rate, seconds, frequency = 1000) => Float32Array.from({ length: Math.round(rate * seconds) }, (_, n) => 0.5 * Math.sin((2 * Math.PI * frequency * n) / rate));
+  const at = (name, rate, seconds, extra) => ({ ...stem(name, [tone(rate, seconds)]), sampleRate: rate, offsetSeconds: 0, ...extra });
+
+  test('stems go to the highest rate; those already there are the same samples; originals are untouched', () => {
+    const low = at('low', 44100, 1), high = at('high', 48000, 1);
+    const copy = Float32Array.from(low.channels[0]);
+    const { stems, converted } = unifyRates([low, high], { bitDepth: 24 });
+    expect(stems.map(s => s.sampleRate)).toEqual([48000, 48000]);
+    expect(converted).toEqual([{ name: 'low', from: 44100, to: 48000 }]);
+    expect(stems[1].channels[0]).toBe(high.channels[0]);
+    expect(low.channels[0]).toEqual(copy);
+    // Same tone, same pitch, level and start: the two stems cancel once one is inverted.
+    expect(Math.abs(stems[0].channels[0].length - 48000)).toBeLessThanOrEqual(1);
+    let worst = 0;
+    for (let n = 500; n < 47500; n++) worst = Math.max(worst, Math.abs(stems[0].channels[0][n] - high.channels[0][n]));
+    expect(worst).toBeLessThan(1e-3);
+    expect(() => renderStemMix({ stems, master: bypassChain() })).not.toThrow();
+  });
+
+  test('offsets are placed in seconds at the new rate; one shared rate converts nothing', () => {
+    const { stems } = unifyRates([at('low', 44100, 0.2, { offsetSeconds: 0.5 }), at('high', 96000, 0.2, { offsetSeconds: 0.25 })], { bitDepth: 24 });
+    expect(stems.map(s => s.offsetFrames)).toEqual([48000, 24000]);
+    const same = unifyRates([at('a', 44100, 0.1), at('b', 44100, 0.1)], { bitDepth: 24 });
+    expect(same.converted).toEqual([]);
+    expect(same.stems.map(s => s.sampleRate)).toEqual([44100, 44100]);
+  });
+
+  test('a muted stem keeps its length, so the session does not get shorter', () => {
+    const { stems } = unifyRates([at('muted', 44100, 1, { mute: true }), at('high', 48000, 0.5)], { bitDepth: 24 });
+    expect(Math.abs(stems[0].channels[0].length - 48000)).toBeLessThanOrEqual(1);
+  });
 });

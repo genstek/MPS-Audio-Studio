@@ -10,13 +10,19 @@ import { renderChain } from '../../src/dsp/chain.js';
 import { EQ_PROPOSAL_SCHEMA, createEqProposal } from '../../src/ai/eq-proposal.js';
 import { OWNERS, createPreviewCoordinator } from '../../src/ai/preview-coordinator.js';
 import { createProposalSession } from '../../src/ai/proposal-session.js';
+import { analyzeTimeline } from '../../src/dsp/timeline-analysis.js';
+import { buildChatContext } from '../../src/ai/chat-contract.js';
+import { respondLocally } from '../../src/ai/local-responder.js';
+import { buildReportJson, buildReportPdf } from '../../src/analysis-report.js';
+import { intentOf } from '../../src/marker-intent.js';
+import { parseProject, serializeProject } from '../../src/project.js';
 import { concat, sine } from '../fixtures/signals.js';
 
 // LAS-123 QA gates for Intelligent Mastering. Synthetic, code-generated fixtures only: no audio file
 // is stored and no private Suno/user audio is used. These tests prove measurement, container and
-// state-machine behaviour that EXISTS in this repository today. Features owned by other tickets
-// (LAS-173 timeline, LAS-122 advice, LAS-120 Preview/Apply UI, LAS-128 stereo stage, LAS-172 report)
-// are listed as test.skip / test.todo with the ticket reference: a skipped test is NOT_RUN, not PASS.
+// state-machine behaviour that EXISTS in this repository today. Behaviour that is not implemented yet
+// (stem-aware advice, reference alignment, stem alignment proposals; roadmap: issue #56)
+// is listed as test.skip / test.todo with the ticket reference: a skipped test is NOT_RUN, not PASS.
 // Nothing here proves listening quality; manual listening stays NOT_RUN (docs/audio-engineering/LAS-123_QA_PROTOCOL.md).
 const RATES = [44100, 48000, 96000];
 const f32 = signal => Float32Array.from(signal);
@@ -129,9 +135,18 @@ describe('LAS-123 spectral measurement vs artistic arrangement (IA-03, IA-19)', 
     expect(JSON.stringify(Object.keys(result))).not.toMatch(/advice|recommend|boost|eq/i);
   });
 
-  test.skip('NOT_RUN (LAS-173 timeline, LAS-122 advice): gap during an instrumental break is labelled "possible arrangement change", never an automatic EQ boost', () => {});
-  test.skip('NOT_RUN (LAS-122): a gap present in a stem-aware comparison while the vocal stem is active is raised as a tonal risk', () => {});
-  test.skip('NOT_RUN (LAS-173): reference with mismatched start/duration is aligned before comparing, so a shifted window yields no false EQ hole (IA-19)', () => {});
+  test('the timeline labels the gap as a possible change of arrangement, and the assistant offers no EQ for it (IA-03)', () => {
+    const timeline = analyzeTimeline([song, song], rate);
+    const gap = timeline.markers.find(m => m.kind === 'spectral-shift' && m.band === 'presence');
+    expect(gap.title).toMatch(/drops/);
+    expect(gap.start).toBeLessThanOrEqual(4);
+    expect(gap.end).toBeGreaterThanOrEqual(4);
+    expect(gap.hypothesis).toMatch(/change of arrangement.*not a reason for a global EQ move/s);
+    const context = buildChatContext({ track: { sampleRate: rate, channels: 2, duration: 8 }, file: { name: 'x.wav' }, analysis: { file: { name: 'x.wav' }, report: { ...analyze([song, song], rate), timeline } }, mediaId: 'm' });
+    for (const question of ['Where does the sound change?', 'Go to 0:05']) expect(respondLocally(question, context).actions).toEqual([]);
+  });
+  test.skip('NOT_RUN (LAS-122, not implemented): a gap present in a stem-aware comparison while the vocal stem is active is raised as a tonal risk', () => {});
+  test.skip('NOT_RUN (not implemented): reference with mismatched start/duration is aligned before comparing, so a shifted window yields no false EQ hole (IA-19)', () => {});
 });
 
 describe('LAS-123 pan motion vs phase fault, mono and stems (IA-05, IA-06, IA-07, IA-10)', () => {
@@ -203,8 +218,23 @@ describe('LAS-123 pan motion vs phase fault, mono and stems (IA-05, IA-06, IA-07
     expect(bestLag).toBe(lag);
   });
 
-  test.skip('NOT_RUN (LAS-128 stereo stage, LAS-173): stereo-stage advice leaves an intentional pan automation alone and flags only L = −R windows', () => {});
-  test.skip('NOT_RUN (LAS-122): stem alignment proposal states uncertainty and needs approval before any shift (IA-10)', () => {});
+  test('the timeline leaves pan automation alone as a phase risk and flags only the L = −R windows (IA-05)', () => {
+    const seconds = 16;
+    const long = f32(sine({ frequency: 440, dbfs: -12, seconds, rate }));
+    const left = new Float32Array(long.length), right = new Float32Array(long.length);
+    for (let n = 0; n < long.length; n++) {
+      const angle = ((0.6 * Math.sin((2 * Math.PI * n) / (rate * 8)) + 1) * Math.PI) / 4;
+      left[n] = long[n] * Math.cos(angle);
+      right[n] = long[n] * Math.sin(angle);
+    }
+    expect(analyzeTimeline([left, right], rate).markers.filter(m => m.kind === 'phase-risk')).toEqual([]);
+    for (let n = 10 * rate; n < 13 * rate; n++) right[n] = -left[n];
+    const faults = analyzeTimeline([left, right], rate).markers.filter(m => m.kind === 'phase-risk');
+    expect(faults).toHaveLength(1);
+    expect(faults[0].start).toBeGreaterThanOrEqual(8);
+    expect(faults[0].end).toBeLessThanOrEqual(15);
+  });
+  test.skip('NOT_RUN (LAS-122, not implemented): stem alignment proposal states uncertainty and needs approval before any shift (IA-10)', () => {});
 });
 
 describe('LAS-123 invalid, silent and short sources (IA-04)', () => {
@@ -454,11 +484,43 @@ describe('LAS-123 Preview → Reject → Apply → Undo and stale state (IA-13, 
     expect(state.history).toHaveLength(1);
   });
 
-  test.skip('NOT_RUN (LAS-120 Preview/Apply UI): Preview → Reject → Apply → Undo through the real UI buttons during playback', () => {});
-  test.skip('NOT_RUN (LAS-122): intentional-pan annotation persists across Save/Reopen and suppresses repeat advice, not true-peak warnings (IA-13)', () => {});
+  // Preview, Reject, Apply and Undo through the real buttons: tests/e2e/coproducer.spec.js.
+  test('an intentional-pan note survives Save/Open and stops the repeated advice, never the peak figures (IA-13)', () => {
+    const rate = 48000;
+    const tone = f32(sine({ frequency: 440, dbfs: -6, seconds: 8, rate }));
+    const channels = [tone, tone.map(v => v * 0.1)];
+    const timeline = analyzeTimeline(channels, rate);
+    const pan = timeline.markers.find(m => m.kind === 'balance-offset');
+    const saved = serializeProject({
+      schema: 'mps-project', version: 1, project: { id: 'p', name: 'A', createdAt: '2026-11-02T10:00:00.000Z', savedAt: '2026-11-02T10:00:00.000Z' },
+      media: { policy: 'manifest', track: null, stems: [] }, chain: defaultChain(), player: { listening: 'processed' }, layout: { windows: {} }, annotations: { intents: [intentOf(pan)] },
+    });
+    const { intents } = parseProject(saved).annotations;
+    const file = { name: 'x.wav' };
+    const contextWith = notes => buildChatContext({ track: { sampleRate: rate, channels: 2, duration: 8 }, file, analysis: { file, report: { ...analyze(channels, rate), timeline } }, mediaId: 'm', intents: notes });
+    const raised = notes => respondLocally('Show the timeline markers', contextWith(notes)).evidence.map(e => e.label);
+    expect(raised([])).toContain(pan.title);
+    expect(raised(intents)).not.toContain(pan.title);
+    const peaks = notes => JSON.stringify(respondLocally('Is it clipping? true peak?', contextWith(notes)).evidence);
+    expect(peaks(intents)).toBe(peaks([]));
+    expect(peaks(intents)).toMatch(/dBTP/);
+  });
 });
 
 describe('LAS-123 report save (JSON / PDF)', () => {
-  test.skip('NOT_RUN (LAS-172 report): saved report JSON carries tested SHA, fixture hash, rates and measurements', () => {});
-  test.skip('NOT_RUN (LAS-172 report): saved PDF report is a valid PDF whose figures equal the JSON report', () => {});
+  // Saving through the dialog and re-opening the files: tests/e2e/analysis-report.spec.js.
+  test('the JSON names the exact file, rate and measurements; the PDF is a PDF that prints the same figures', () => {
+    const tone = f32(sine({ frequency: 1000, dbfs: -20, seconds: 5, rate: 96000 }));
+    const report = analyze([tone, tone], 96000);
+    Object.assign(report.input, { name: 'fixture.wav', bytes: 1, sha256: 'cd'.repeat(32), encoding: 'pcm', bitsPerSample: 24, fileDuration: 5 });
+    const options = { analyzedAt: new Date('2026-12-01T00:00:00Z'), timeZone: { name: 'UTC', utcOffsetMinutes: 0 }, app: { version: '0' } };
+    const json = buildReportJson(report, options);
+    expect(json.source).toMatchObject({ fileName: 'fixture.wav', sha256: 'cd'.repeat(32) });
+    expect(JSON.stringify(json)).toContain('96000');
+    expect(json.loudness.integratedLufs).toBe(report.loudness.integratedLufs);
+    const pdf = Buffer.from(buildReportPdf(report, options)).toString('latin1');
+    expect(pdf).toMatch(/^%PDF-1\.\d[\s\S]*%%EOF\s*$/);
+    expect(pdf).toContain(Math.abs(json.loudness.integratedLufs).toFixed(1));
+    expect(pdf).toContain(Math.abs(json.peaks.samplePeakDbfs).toFixed(2));
+  });
 });

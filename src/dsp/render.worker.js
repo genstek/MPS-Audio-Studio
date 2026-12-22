@@ -3,7 +3,7 @@ import { renderSegment } from './segment-render.js';
 import { analyze } from './analysis.js';
 import { proposeChain } from '../proposal.js';
 import { ComparisonError } from '../reference-comparison.js';
-import { renderStemMix, StemRenderError } from './stem-render.js';
+import { renderStemMix, StemRenderError, unifyRates } from './stem-render.js';
 import { measureLoudness } from './loudness.js';
 import { truePeak } from './true-peak.js';
 import { encodeWav } from './wav-encode.js';
@@ -136,17 +136,18 @@ self.onmessage = async ({ data: { mode, file, params, bitDepth = 24, segment, re
   }
 };
 
-// Stem master (LAS-35): every stem is decoded from its own file (never resampled), rendered through
-// its own chain, gain, pan and offset, summed and rendered through the master chain. Samples beyond
+// Stem master (LAS-35): every stem is decoded from its own file, converted to the highest
+// rate among the stems when they differ (LAS-126; reported per stem), rendered through its own chain, gain, pan and offset, summed and rendered through the master chain. Samples beyond
 // full scale are clipped and counted in the report, never normalised.
 async function renderStems(list, master, bitDepth) {
   const decoded = [];
   for (const [i, stem] of list.entries()) {
     self.postMessage({ type: 'progress', stage: `Reading ${stem.name}…`, fraction: 0.05 * (i / list.length) });
     const audio = decodeWav(await stem.file.arrayBuffer());
-    decoded.push({ ...stem, sampleRate: audio.sampleRate, channels: audio.samples, offsetFrames: Math.round(stem.offsetSeconds * audio.sampleRate) });
+    decoded.push({ ...stem, sampleRate: audio.sampleRate, channels: audio.samples });
   }
-  const mix = renderStemMix({ stems: decoded, master, onProgress: (stage, fraction) => self.postMessage({ type: 'progress', stage, fraction: 0.05 + 0.8 * fraction }) });
+  const { stems: unified, converted } = unifyRates(decoded, { bitDepth, onProgress: (stage, fraction) => self.postMessage({ type: 'progress', stage, fraction: 0.05 + 0.2 * fraction }) });
+  const mix = renderStemMix({ stems: unified, master, onProgress: (stage, fraction) => self.postMessage({ type: 'progress', stage, fraction: 0.25 + 0.6 * fraction }) });
   self.postMessage({ type: 'progress', stage: 'Writing the WAV files…', fraction: 0.9 });
   const describe = (name, channels, stereo = null) => {
     const { bytes, clippedSamples } = encodeWav(channels, mix.sampleRate, { bitDepth });
@@ -157,5 +158,5 @@ async function renderStems(list, master, bitDepth) {
     };
   };
   const files = [describe('stem-master.wav', mix.combined), ...mix.strips.map(strip => describe(`${strip.name.replace(/\.wav$/i, '')}-stem.wav`, strip.channels, strip.stereo))];
-  self.postMessage({ type: 'done', report: { files: files.map(({ bytes, ...rest }) => ({ ...rest, bytes: bytes.byteLength })), silent: mix.silent, latencyCompensatedSamples: mix.latency }, bytes: files.map(f => f.bytes) }, files.map(f => f.bytes));
+  self.postMessage({ type: 'done', report: { files: files.map(({ bytes, ...rest }) => ({ ...rest, bytes: bytes.byteLength })), silent: mix.silent, converted, latencyCompensatedSamples: mix.latency }, bytes: files.map(f => f.bytes) }, files.map(f => f.bytes));
 }

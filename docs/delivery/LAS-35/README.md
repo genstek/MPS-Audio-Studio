@@ -42,7 +42,7 @@ stem → own chain (renderChain / AudioWorklet) → gain → pan (Web Audio equa
 ## Export policy
 | Topic | Policy |
 | --- | --- |
-| Sample rate | Rendering needs one rate for all stems and renders at that rate, never resampling. Mixed rates are refused with the rates named; playback still resamples them for listening |
+| Sample rate | Rendering uses one rate. Stems with different rates are converted to the highest one first (same filter as Export, LAS-127) and the dialog names each converted file. Before 2026-12 mixed rates were refused. |
 | Channels | Mono and stereo stems; more channels are refused for rendering (they play as a downmix) |
 | Length | Every file lasts as long as the session: the longest stem from its offset |
 | Tails | A stem's chain keeps running after the stem ends (filter ringing, compressor and limiter release) until the session ends, as it does live. The session ends with its longest stem, whose own tail is not extended (the single-track export rule) |

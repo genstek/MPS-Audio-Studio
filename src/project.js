@@ -1,4 +1,5 @@
 import { ChainParamsError, validateChain } from './dsp/chain-params.js';
+import { MarkerIntentError, validateIntents } from './marker-intent.js';
 import { StemWidthError, validateStemWidth } from './dsp/stem-width.js';
 
 // Project files (LAS-60 / LAS-69): versioned JSON, schema mps-project v1.
@@ -6,7 +7,7 @@ import { StemWidthError, validateStemWidth } from './dsp/stem-width.js';
 // Media policy: a project file is a MANIFEST. It stores every setting (chain with Space, stem
 // strips and their chains, the Original/Processed choice, editor window layout) and the identity of
 // each audio file — name, size in bytes, SHA-256, and decoded duration/rate/channels — but never the
-// audio itself. A browser cannot reopen arbitrary local paths later, so opening a project asks the
+// audio itself. It also keeps the timeline markers called intentional (LAS-173). A browser cannot reopen arbitrary local paths later, so opening a project asks the
 // user to choose each file again (relink); a file whose SHA-256 differs is refused, so a project is
 // never silently completed with the wrong audio. Nothing is uploaded.
 //
@@ -66,6 +67,7 @@ export function validateProject(input) {
   const name = cleanProjectName(project.name);
   if (!name) throw new ProjectFileError('The project has no name.');
   try {
+    const intents = validateIntents(input.annotations?.intents); // optional: older files have none
     return {
       schema: PROJECT_SCHEMA,
       version: PROJECT_VERSION,
@@ -78,8 +80,10 @@ export function validateProject(input) {
       chain: validateChain(input.chain),
       player: { listening: input.player?.listening === 'original' ? 'original' : 'processed' },
       layout: { windows: windows(input.layout?.windows) },
+      ...(intents.length ? { annotations: { intents } } : {}),
     };
   } catch (failure) {
+    if (failure instanceof MarkerIntentError) throw new ProjectFileError(`The project's ${failure.message}`);
     if (failure instanceof StemWidthError) throw new ProjectFileError(`The project's stem width settings are invalid: ${failure.message}`);
     if (failure instanceof ChainParamsError) throw new ProjectFileError(`The project's settings are invalid: ${failure.message}`);
     throw failure;
@@ -117,13 +121,14 @@ export const savedMediaIdentity = sha256 => `sha256-${sha256}`;
 
 // The part of a project that "Unsaved changes" compares (no save time, no checksums: those are only
 // computed when saving). Two states with the same key need no save.
-export function projectKey({ project, track, stems, chain, listening, windowLayout }) {
+export function projectKey({ project, track, stems, chain, listening, windowLayout, intents }) {
   return JSON.stringify({
     id: project?.id ?? null, name: project?.name ?? null,
     track: track ? [track.name, track.size, track.identity ?? null] : null,
     stems: (stems ?? []).map(s => [s.name, s.sha256, s.offset, s.gainDb, s.pan, s.mute, s.solo, s.chainLabel, s.params, s.width ?? null]),
     chain, listening,
     windows: Object.fromEntries(Object.entries(windowLayout ?? {}).map(([k, w]) => [k, [Boolean(w.open), w.position?.x ?? null, w.position?.y ?? null]])),
+    intents: intents?.length ? intents : undefined,
   });
 }
 

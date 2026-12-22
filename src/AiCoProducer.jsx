@@ -39,7 +39,7 @@ async function answerLocally(text, context, signal, file) {
   }
 }
 
-export function AiCoProducer({ track, file, analysis, chain, projectId, stemCount, engine, onSeek }) {
+export function AiCoProducer({ track, file, analysis, chain, projectId, stemCount, engine, onSeek, intents = [] }) {
   const [open, setOpen] = useState(false);
   const [source] = useState(() => {
     let current = null;
@@ -63,7 +63,7 @@ export function AiCoProducer({ track, file, analysis, chain, projectId, stemCoun
 
   const mediaId = mediaIdOf(file);
   const revision = chainRevision(chain.params);
-  const context = buildChatContext({ track, file, analysis, measurement, chainParams: chain.params, chainRevision: revision, projectId: projectId ?? null, mediaId, stemCount });
+  const context = buildChatContext({ track, file, analysis, measurement, chainParams: chain.params, chainRevision: revision, projectId: projectId ?? null, mediaId, stemCount, intents });
 
   // Context change (track replaced, project switched, settings edited) cancels pending work and
   // marks earlier answers stale.
@@ -211,7 +211,7 @@ export function AiCoProducer({ track, file, analysis, chain, projectId, stemCoun
             <div><dt>Track</dt><dd>{track ? `${track.sampleRate.toLocaleString('en-US')} Hz · ${track.channels === 1 ? 'mono' : track.channels === 2 ? 'stereo' : `${track.channels} ch`} · ${track.duration.toFixed(1)} s` : 'None loaded'}</dd></div>
             <div><dt>Stems</dt><dd>{stemCount}</dd></div>
             <div><dt>Chain</dt><dd>rev {revision}</dd></div>
-            <div><dt>Original</dt><dd>{context.analysis ? 'Analyzed' : 'Not analyzed'}</dd></div>
+            <div><dt>Original</dt><dd data-testid="original-state">{context.analysis ? (context.analysis.provenance.timeline ? 'Analyzed · with timeline' : 'Analyzed') : 'Not analyzed'}</dd></div>
             <div><dt>Processed</dt><dd data-testid="processed-state">{context.measurement ? 'Measured (this chain)' : context.measurementStale ? 'Out of date' : 'Not measured'}</dd></div>
           </dl>
           <div className="coproducer-measure">

@@ -42,9 +42,9 @@ npm run check         # all of the above plus a build
 
 **Export WAV** can write 44.1, 48, 88.2 or 96 kHz (default: Keep original) at 16- or 24-bit, and has a **Hi-Res WAV (96 kHz / 24-bit)** preset. "Convert only" skips the mastering chain. The conversion is a polyphase windowed-sinc (Kaiser β 10, ≈ 100 dB stop-band) filter on the exact rate ratio, run in the render worker before the chain: pitch and duration are unchanged, output length is `round(frames × ratio)`, the pass-band is flat to ≈ 0.9 × the lower Nyquist, and nothing is relabelled, dropped or repeated. Upsampling adds no detail and the dialog says so. Exports over 1 GiB of WAV data are refused. The source file is only read.
 
-**Track → Convert (LAS-127, Phase 2)** is a track-level dialog that reads the file's real format from its header (rate, bit depth, PCM/float, channels, length), shows the predicted target (length, size, working memory) before running, and converts through the same worker in convert-only mode to a separate WAV download. It is non-destructive: the source file on the device is never modified. **Apply to track** swaps the session track for the converted copy (in memory) and **Undo conversion** restores the original file; the chosen rate and bit depth persist in this browser (`localStorage`, validated on read). Mixed-rate stems and more codecs remain follow-ups; unsupported formats stay unavailable. QA: `npx playwright test tests/e2e/convert-track.spec.js` (independent RIFF header readback of the saved files).
+**Track → Convert (LAS-127, Phase 2)** is a track-level dialog that reads the file's real format from its header (rate, bit depth, PCM/float, channels, length), shows the predicted target (length, size, working memory) before running, and converts through the same worker in convert-only mode to a separate WAV download. It is non-destructive: the source file on the device is never modified. **Apply to track** swaps the session track for the converted copy (in memory) and **Undo conversion** restores the original file; the chosen rate and bit depth persist in this browser (`localStorage`, validated on read). More codecs remain a follow-up; unsupported formats stay unavailable. QA: `npx playwright test tests/e2e/convert-track.spec.js` (independent RIFF header readback of the saved files).
 
-QA: `tests/unit/resample.test.js` (synthetic fixtures: lengths, pitch, anti-alias, continuity, channel order, 96/24 bytes, clipping) and `tests/e2e/hires-export.spec.js` (real worker, files read back with an independent header parser). These do not validate listening quality. Not in this phase: stem-mixer resampling (stems must still share one rate) and non-WAV codecs.
+QA: `tests/unit/resample.test.js` (synthetic fixtures: lengths, pitch, anti-alias, continuity, channel order, 96/24 bytes, clipping) and `tests/e2e/hires-export.spec.js` (real worker, files read back with an independent header parser). These do not validate listening quality. Stems with different sample rates are converted with the same filter to the highest rate before a stem master is rendered; the dialog lists what was converted. Not in this phase: non-WAV codecs.
 
 ## Playwright for beginners
 
@@ -65,6 +65,10 @@ npm run test:e2e:report              # open the last HTML report
 ## Optional: accounts
 
 In a second terminal run `npm run server`. It starts the account server on port 8787 and keeps data in `.data/dev` (not in Git). The **Account** button then lets you sign up, verify and sign in. In development no email is sent. Open `http://127.0.0.1:5174/api/dev/outbox?to=<your test email>` to get the verification link. Without the server the studio still works. See [ADR-003](docs/ADR-003-accounts-and-private-storage.md).
+
+## Optional: AI gateway (off)
+
+The account server contains a gateway for OpenAI, Claude, Gemini and Grok. It is off, has no keys and is not connected to the UI. See [docs/ai/GATEWAY.md](docs/ai/GATEWAY.md) before turning it on.
 
 ## More docs
 

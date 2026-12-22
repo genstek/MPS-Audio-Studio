@@ -22,6 +22,7 @@ import { useProject } from './useProject.js';
 import { HelpButton, HelpTip, HelpView, WithHelp } from './HelpTip.jsx';
 import { LayoutSwitcher } from './LayoutSwitcher.jsx';
 import { LayoutDock, MasterInstruments } from './LayoutDock.jsx';
+import { DevAgentsDialog } from './dev-agents/DevAgentsPanel.jsx';
 import { readLayout, writeLayout } from './studio-layout.js';
 import { createStemStore } from './stem-store.js';
 
@@ -81,6 +82,8 @@ function App() {
   const [currentFile, setCurrentFile] = useState(null);
   // LAS-127: Apply keeps the pre-conversion file here so Undo can restore it (memory only).
   const [conversion, setConversion] = useState(null); // { original, applied }
+  // Timeline markers the user called intentional (LAS-173); they belong to the loaded audio.
+  const [intents, setIntents] = useState([]);
   const engine = useRef(null);
   const importInput = useRef(null);
   // Master Level (LAS-68) and how many stems are loaded (the fader works for either).
@@ -179,6 +182,7 @@ function App() {
     if (!file) return;
     try {
       await loadTrack(file);
+      setIntents([]); // other audio: the notes about the old track do not carry over
     } catch (failure) {
       // A superseded import was replaced by a newer choice, so it is not an error to show.
       if (failure.name !== 'SupersededError') setError(failure.message);
@@ -191,6 +195,7 @@ function App() {
   // New / Open project (LAS-60/69): the track and stems leave the session; files are not touched.
   function resetSession() {
     setConversion(null);
+    setIntents([]);
     engine.current.stop();
     engine.current.unload();
     engine.current.clearStems();
@@ -201,7 +206,7 @@ function App() {
     setError('');
     setStatus('No audio loaded');
   }
-  const project = useProject({ engine, chain, listening, listen, windows, setWindows, track, currentFile, stems, setStems, resetSession, loadTrack });
+  const project = useProject({ engine, chain, listening, listen, windows, setWindows, track, currentFile, stems, setStems, resetSession, loadTrack, intents, setIntents });
 
   async function play() {
     setBusy('Starting playback…');
@@ -248,6 +253,7 @@ function App() {
   // Takes the track out of the session; the file on the device is never touched (LAS-12).
   function removeTrack() {
     setConversion(null);
+    setIntents([]);
     engine.current.unload();
     setTrack(null);
     setCurrentFile(null);
@@ -291,7 +297,7 @@ function App() {
 
       <div className="workspace">
         <section id="tracks-region" tabIndex={-1} className="tracks panel" aria-labelledby="tracks-title">
-          <div className="panel-heading"><h2 id="tracks-title">Tracks</h2><div className="heading-tools">{track && <><WithHelp id="tracks.analyze"><AnalysisDialog file={currentFile} onReport={setAnalysis} renderRate={track.sampleRate} onSeek={seek} onAudition={t => { seek(t); if (status !== 'Playing') play(); }} /></WithHelp><WithHelp id="tracks.compare"><CompareDialog engine={engine} file={currentFile} track={track} chain={chain} onMonitorStart={monitorStarted} /></WithHelp><WithHelp id="tracks.convert"><ConvertDialog file={currentFile} conversion={conversion?.applied === currentFile ? conversion : null} onApply={applyConversion} onUndo={undoConversion} /></WithHelp><WithHelp id="tracks.remove"><button className="remove-track" onClick={removeTrack}>Remove track</button></WithHelp></>}<span className="badge">{track ? '01 TRACK' : '00 TRACKS'}</span></div></div>
+          <div className="panel-heading"><h2 id="tracks-title">Tracks</h2><div className="heading-tools">{track && <><WithHelp id="tracks.analyze"><AnalysisDialog file={currentFile} onReport={setAnalysis} intents={intents} onIntents={setIntents} renderRate={track.sampleRate} onSeek={seek} onAudition={t => { seek(t); if (status !== 'Playing') play(); }} /></WithHelp><WithHelp id="tracks.compare"><CompareDialog engine={engine} file={currentFile} track={track} chain={chain} onMonitorStart={monitorStarted} /></WithHelp><WithHelp id="tracks.convert"><ConvertDialog file={currentFile} conversion={conversion?.applied === currentFile ? conversion : null} onApply={applyConversion} onUndo={undoConversion} /></WithHelp><WithHelp id="tracks.remove"><button className="remove-track" onClick={removeTrack}>Remove track</button></WithHelp></>}<span className="badge">{track ? '01 TRACK' : '00 TRACKS'}</span></div></div>
           <div className="track-space">{track && layout === 'classic' && <PlayerDisplay engine={engine} store={meters} />}<div className="track-content">
             <span className="audio-icon" aria-hidden="true"><span>♫</span></span>
             <h3 title={track ? track.name : undefined}>{track ? track.name : 'Your session starts here'}</h3>
@@ -319,7 +325,7 @@ function App() {
             <SuggestionsPanel engine={engine} file={currentFile} chain={chain} projectId={project.project.id} sampleRate={track ? track.sampleRate : 48000} />
             {/* Stable mount point for the AI Co-Producer chat (#107 / LAS-120) in every layout: the toggle sits
                 here and opens a full-height drawer. Local analysis only; it never changes settings. */}
-            <div data-slot="ai-coproducer" className="ai-slot"><AiCoProducer engine={engine} onSeek={seek} track={track} file={currentFile} analysis={analysis} chain={chain} projectId={project.project.id} stemCount={stemCount} /></div>
+            <div data-slot="ai-coproducer" className="ai-slot"><AiCoProducer engine={engine} onSeek={seek} track={track} file={currentFile} analysis={analysis} intents={intents} chain={chain} projectId={project.project.id} stemCount={stemCount} /></div>
             <LoudnessMatch engine={engine} file={currentFile} params={chain.params} />
           </div>
           <div className="master-level">
@@ -335,7 +341,7 @@ function App() {
       <NewProjectDialog open={project.newOpen} onCreate={project.create} onCancel={project.cancelNew} />
       <UnsavedDialog prompt={project.prompt} onChoose={project.answer} />
       <RelinkDialog missing={project.missing} open={project.relink.open} busy={project.relink.busy} problem={project.relink.problem} onRelink={project.relinkFile} onClose={project.closeRelink} />
-      <footer><span className="connection">LOCAL / WEB AUDIO</span><span>EQ, dynamics, limiter and WAV export run on this device · reference matching and multitrack are planned.</span></footer>
+      <footer><span className="connection">LOCAL / WEB AUDIO</span><span>Playback, processing, analysis and WAV export run on this device.</span><DevAgentsDialog /></footer>
     </main>
   );
 }

@@ -1,8 +1,16 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { defaultChain } from './dsp/chain-params.js';
 import { createPreviewCoordinator } from './ai/preview-coordinator.js';
 
 const COALESCE_MS = 600;
+
+// The history is one timeline for the whole chain, so the buttons say which module the next step
+// belongs to (LAS-175): the modules whose settings differ between two states of the chain.
+const MODULE_NAMES = { eq: 'EQ', compressor: 'Dynamics', limiter: 'Limiter', space: 'Space' };
+export function modulesBetween(a, b) {
+  if (!a || !b) return [];
+  return Object.keys(MODULE_NAMES).filter(key => a[key] !== b[key] && JSON.stringify(a[key]) !== JSON.stringify(b[key])).map(key => MODULE_NAMES[key]);
+}
 
 // Chain settings with undo/redo (LAS-28). update(change, key) applies change(params) → params;
 // edits with the same key less than COALESCE_MS apart (a drag, a held arrow key) form one undo
@@ -64,9 +72,12 @@ export function useChainSettings(engine) {
     setState(({ params, past, future }) => (future.length ? { params: future[0], past: [...past, params], future: future.slice(1) } : { params, past, future }));
   }
 
+  const undoModules = useMemo(() => modulesBetween(state.past.at(-1), state.params), [state]);
+  const redoModules = useMemo(() => modulesBetween(state.params, state.future[0]), [state]);
+
   // Legacy unowned setter: null ends any preview and frees its owner, so cleanup always restores
   // the committed audio. Owned previews (MPS-AI-01) go through `previews`; neither changes params.
   const setPreviewLegacy = value => (value === null ? coordinator.reset() : setPreview(value));
 
-  return { params: state.params, update, replace, load, undo, redo, canUndo: state.past.length > 0, canRedo: state.future.length > 0, warnings, problem, previewing: preview !== null, setPreview: setPreviewLegacy, previews: coordinator, previewOwner };
+  return { params: state.params, update, replace, load, undo, redo, canUndo: state.past.length > 0, canRedo: state.future.length > 0, undoModules, redoModules, warnings, problem, previewing: preview !== null, setPreview: setPreviewLegacy, previews: coordinator, previewOwner };
 }

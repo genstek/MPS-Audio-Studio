@@ -43,7 +43,7 @@ function Report({ report }) {
 }
 
 // Analysis of the imported file (LAS-26). The work runs in a Web Worker; the file is only read.
-export function AnalysisDialog({ file, renderRate = null, onSeek = () => {}, onAudition = () => {}, onReport = null }) {
+export function AnalysisDialog({ file, renderRate = null, onSeek = () => {}, onAudition = () => {}, onReport = null, intents = [], onIntents = () => {} }) {
   const dialog = useRef(null);
   const job = useRef(null);
   // Every state names the file it belongs to; a report of another file is never shown.
@@ -121,7 +121,7 @@ export function AnalysisDialog({ file, renderRate = null, onSeek = () => {}, onA
         {file && <p className="analysis-file" title={file.name}>{file.name}</p>}
         <p className="account-status" role="status">{status}</p>
         {state.phase === 'error' && <p className="account-error" role="alert">{state.message}</p>}
-        {done && state.report.timeline && <AnalysisTimeline timeline={state.report.timeline} renderRate={renderRate} onSeek={onSeek} onAudition={onAudition} />}
+        {done && state.report.timeline && <AnalysisTimeline timeline={state.report.timeline} renderRate={renderRate} onSeek={onSeek} onAudition={onAudition} intents={intents} onIntents={onIntents} />}
         {done && <Report report={state.report} />}
         {done && savePhase.phase === 'saved' && <p className="account-status" role="status" data-testid="save-status">{savePhase.message}</p>}
         {done && savePhase.phase === 'cancelled' && <p className="fine-print" role="status" data-testid="save-status">Save cancelled. No report was written.</p>}

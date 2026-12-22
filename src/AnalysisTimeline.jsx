@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { isIntentional, toggleIntent } from './marker-intent.js';
 
 // Timeline of the time-indexed analysis (LAS-173). Everything drawn is a measured series from the
 // worker's result; nothing is estimated here. Selecting a marker or clicking a chart seeks the
@@ -36,7 +37,7 @@ function Chart({ title, unit, series, duration, min, max, ticks, markers, select
   );
 }
 
-export function AnalysisTimeline({ timeline, renderRate, onSeek, onAudition }) {
+export function AnalysisTimeline({ timeline, renderRate, onSeek, onAudition, intents = [], onIntents = () => {} }) {
   const [selectedId, setSelected] = useState(null);
   const { input, markers } = timeline;
   const selected = markers.find(m => m.id === selectedId) ?? null;
@@ -61,7 +62,7 @@ export function AnalysisTimeline({ timeline, renderRate, onSeek, onAudition }) {
         ? <p className="fine-print">No markers: no measured change crossed the observation thresholds. That does not prove the file is free of problems.</p>
         : <ul className="timeline-markers">{markers.map(m => (
           <li key={m.id}><button type="button" aria-pressed={m.id === selectedId} onClick={() => pick(m)}>
-            <span className="marker-time">{clock(m.start)}–{clock(m.end)}</span> {m.title}
+            <span className="marker-time">{clock(m.start)}–{clock(m.end)}</span> {m.title}{isIntentional(m, intents) && <span className="marker-intent"> · Intentional</span>}
           </button></li>
         ))}</ul>}
       {selected && (
@@ -69,7 +70,9 @@ export function AnalysisTimeline({ timeline, renderRate, onSeek, onAudition }) {
           <p><strong>Observation.</strong> {selected.observation}</p>
           <p><strong>Hypothesis.</strong> {selected.hypothesis}</p>
           <p className="fine-print">Window {clock(selected.start)}–{clock(selected.end)}. Observation only: nothing is changed or applied.</p>
-          <button type="button" onClick={() => onAudition(selected.start)}>Play from here</button>
+          <button type="button" onClick={() => onAudition(selected.start)}>Play from here</button>{' '}
+          <button type="button" aria-pressed={isIntentional(selected, intents)} onClick={() => onIntents(toggleIntent(intents, selected))}>Mark as intentional</button>
+          <p className="fine-print">An intentional marker stays in this list and is saved with the project; the AI Co-Producer no longer raises it. Peaks and clipping are always reported.</p>
         </div>
       )}
       <details className="fine-print"><summary>Methodology and units</summary>

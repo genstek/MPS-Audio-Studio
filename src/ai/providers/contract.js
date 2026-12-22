@@ -1,4 +1,4 @@
-import { CHAT_SCHEMA, CHAT_VERSION, MAX_USER_TEXT, providerById } from '../chat-contract.js';
+import { CAPABILITIES, CHAT_SCHEMA, CHAT_VERSION, MAX_USER_TEXT, providerById } from '../chat-contract.js';
 
 // LAS-121 slice 1: provider-independent adapter contract. It is mock-backed only. No network call,
 // no credential and no live endpoint exists in this module; `mode: 'live'` is refused until the
@@ -42,6 +42,7 @@ const only = (obj, keys) => Object.keys(obj).every(k => keys.includes(k));
 // Walks a value and refuses anything that is not plain JSON numbers/strings/booleans/null.
 const plain = v => v === null || ['number', 'boolean', 'string'].includes(typeof v) || (Array.isArray(v) && v.every(plain)) || (isObj(v) && Object.values(v).every(plain));
 
+const METRIC_KEYS = ['integratedLufs', 'rangeLu', 'truePeakDbtp', 'samplePeakDbfs', 'correlation', 'octaveBandsDb'];
 // Accepts only the shape `outboundPreview()` produces. Audio, samples, bytes and file names have no field.
 export function validateOutboundRequest(request) {
   if (!isObj(request) || !only(request, ['schema', 'version', 'userText', 'context'])) fail('invalid-request', 'Request has unknown fields.');
@@ -50,6 +51,14 @@ export function validateOutboundRequest(request) {
   const ctx = request.context;
   if (!isObj(ctx) || !only(ctx, ['track', 'stemCount', 'chainRevision', 'original', 'processed', 'capabilities']) || !plain(ctx)) fail('invalid-request', 'Request context is invalid.');
   if (ctx.track !== null && (!isObj(ctx.track) || !only(ctx.track, ['sampleRate', 'channels', 'durationSeconds']))) fail('invalid-request', 'Track description may only hold format numbers.');
+  // Measurements are numbers (or null) under known names, so no text such as a file name fits in them.
+  const number = v => v === null || (typeof v === 'number' && Number.isFinite(v));
+  const metrics = m => m === null || (isObj(m) && only(m, METRIC_KEYS) && Object.entries(m).every(([k, v]) => (k === 'octaveBandsDb'
+    ? Array.isArray(v) && v.length <= 12 && v.every(b => Array.isArray(b) && b.length === 2 && b.every(number)) : number(v))));
+  if (!metrics(ctx.original) || !metrics(ctx.processed)) fail('invalid-request', 'Measurements may only be numbers.');
+  if (ctx.track !== null && !Object.values(ctx.track).every(number)) fail('invalid-request', 'Track description may only hold format numbers.');
+  if (!Number.isInteger(ctx.stemCount) || (ctx.chainRevision !== null && !/^[\w-]{1,32}$/.test(ctx.chainRevision))) fail('invalid-request', 'Request context is invalid.');
+  if (!Array.isArray(ctx.capabilities) || !ctx.capabilities.every(c => isObj(c) && only(c, ['id', 'available', 'executable']) && Object.hasOwn(CAPABILITIES, c.id) && typeof c.available === 'boolean' && typeof c.executable === 'boolean')) fail('invalid-request', 'Request context is invalid.');
   return request;
 }
 

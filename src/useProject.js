@@ -40,7 +40,7 @@ function pickFile() {
   });
 }
 
-export function useProject({ engine, chain, listening, listen, windows, setWindows, track, currentFile, stems, setStems, resetSession, loadTrack }) {
+export function useProject({ engine, chain, listening, listen, windows, setWindows, track, currentFile, stems, setStems, resetSession, loadTrack, intents = [], setIntents = () => {} }) {
   const [initial] = useState(() => fresh('Untitled project'));
   const [project, setProject] = useState(initial);
   const [baseKey, setBaseKey] = useState(() => projectKey({ project: initial, track: null, stems: [], chain: defaultChain(), listening: 'processed', windowLayout: {} }));
@@ -57,7 +57,7 @@ export function useProject({ engine, chain, listening, listen, windows, setWindo
   const savedTrackKey = t => (t ? { name: t.name, size: t.size, identity: savedMediaIdentity(t.sha256) } : null);
   const trackForKey = currentFile ? { name: currentFile.name, size: currentFile.size, identity: mediaIdentity(currentFile) } : savedTrackKey(missing?.track);
   const stemsForKey = [...stems, ...(missing?.stems ?? [])].map(stemKeyOf);
-  const keyNow = (p = project) => projectKey({ project: p, track: trackForKey, stems: stemsForKey, chain: chain.params, listening, windowLayout: windows });
+  const keyNow = (p = project) => projectKey({ project: p, track: trackForKey, stems: stemsForKey, chain: chain.params, listening, windowLayout: windows, intents });
   const dirty = keyNow() !== baseKey;
   const missingCount = (missing?.track ? 1 : 0) + (missing?.stems?.length ?? 0);
   const hasWork = Boolean(currentFile || stems.length || missingCount) || dirty;
@@ -102,7 +102,7 @@ export function useProject({ engine, chain, listening, listen, windows, setWindo
         schema: PROJECT_SCHEMA, version: PROJECT_VERSION,
         project: { ...target, savedAt: new Date().toISOString() },
         media: { policy: 'manifest', track: await trackEntry(), stems: stemEntries() },
-        chain: chain.params, player: { listening }, layout: { windows: layoutOf(windows) },
+        chain: chain.params, player: { listening }, layout: { windows: layoutOf(windows) }, annotations: { intents },
       };
       const result = await write(serializeProject(doc), as, target.name);
       handle.current = result.handle;
@@ -174,6 +174,7 @@ export function useProject({ engine, chain, listening, listen, windows, setWindo
     resetSession();
     chain.load(doc.chain);
     listen(doc.player.listening);
+    setIntents(doc.annotations?.intents ?? []);
     const restored = windowsFrom(doc.layout.windows);
     setWindows(restored);
     setProject(doc.project);
@@ -182,7 +183,7 @@ export function useProject({ engine, chain, listening, listen, windows, setWindo
     const pending = doc.media.track || doc.media.stems.length ? { track: doc.media.track, stems: doc.media.stems.map((stem, slot) => ({ ...stem, slot })) } : null;
     setMissing(pending);
     setRelink({ open: Boolean(pending), busy: '', problem: '' });
-    setBaseKey(projectKey({ project: doc.project, track: savedTrackKey(doc.media.track), stems: doc.media.stems.map(stemKeyOf), chain: doc.chain, listening: doc.player.listening, windowLayout: restored }));
+    setBaseKey(projectKey({ project: doc.project, track: savedTrackKey(doc.media.track), stems: doc.media.stems.map(stemKeyOf), chain: doc.chain, listening: doc.player.listening, windowLayout: restored, intents: doc.annotations?.intents ?? [] }));
     setState({ phase: 'opened', fileName: file.name });
   }
 

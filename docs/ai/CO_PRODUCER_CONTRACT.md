@@ -30,10 +30,11 @@ Unknown fields are refused. So is any provider other than a connected one.
 | Per-stem width (LAS-128) | yes | no (manual, Stems mixer) |
 | Export sample-rate conversion | yes | no (Export dialog) |
 | Master width / M-S, de-esser, dynamic EQ, multiband, automation | **no** | shown as "Planned · no processor available" (M5) |
-| Per-section spectral and stereo analysis | **no** | planned (M3 / LAS-122) |
+| Per-section spectral and stereo analysis (original file) | yes | no (Analyze → Timeline) |
 
 ## Evidence and invalidation
 - **Original:** comes from the Analyze dialog's report, and only when that report is for the current file.
+- **Timeline:** when that report has a timeline, stereo and position answers quote the measured 2 s window, with its algorithm, window and hop as provenance. Markers the user marked as intentional are left out of the advice (peaks and clipping never are). The processed render has no timeline yet.
 - **Processed:** comes from the chat's own `startRender(file, { mode: 'suggest' })`, the same render and analysis as Suggestions (LAS-174). It is valid only for the media id and chain revision it was measured on. If the settings change, it shows as "Out of date" and is not used.
 - **Context key:** `projectId|mediaId|chainRevision`. When it changes:
   - a pending answer is cancelled and its late result is ignored;
@@ -55,6 +56,6 @@ None. The drawer is part of the normal studio, like the other LAS features. In e
 
 ## Follow-ups (not in M1)
 - **LAS-121:** server-side provider adapters, with a per-request consent preview of `outboundPreview()`, timeouts, cancellation and cost/error handling. All provider output goes through `validateReply()` and `validateEqPayload()`.
-- **LAS-122:** time-resolved, per-section measurements beyond the existing timeline.
+- **LAS-122:** a timeline of the processed render, and stem-aware comparison.
 - **LAS-119 / LAS-123:** additional proposal capabilities and expanded QA coverage.
 - **M5:** new DSP processors (master width, de-esser, dynamic EQ, automation), each in its own PR.

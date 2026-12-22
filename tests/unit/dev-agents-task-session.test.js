@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CAPABILITIES, STATES, TaskTransitionError, availableActions, createSession, createTask, isTerminal, transition } from '../../src/dev-agents/task-session.js';
 import { syntheticTasks } from '../../src/dev-agents/synthetic-data.js';
+import { ADAPTERS, adapterById, simulateRun } from '../../src/dev-agents/mock-adapters.js';
 
 const human = { actor: 'human' };
 
@@ -72,5 +73,57 @@ describe('LAS-161 task state machine', () => {
     const tasks = syntheticTasks();
     expect(tasks.every(t => STATES.includes(t.state))).toBe(true);
     expect(tasks.map(t => t.state)).toEqual(['draft', 'awaiting_approval', 'approved', 'running', 'cancelled']);
+  });
+});
+
+describe('LAS-162/163/164 mock adapters', () => {
+  const approved = () => createSession(syntheticTasks()); // demo-3 is approved
+  const state = (s, id = 'demo-3') => s.getSnapshot().tasks.find(t => t.id === id).state;
+
+  it.each(ADAPTERS.map(a => [a.id, a]))('%s: invented events become the common shape and the task completes', async (_, mock) => {
+    const session = approved();
+    const events = [];
+    expect(mock.mock).toBe(true);
+    expect(Object.values(mock.capabilities).every(v => v === false)).toBe(true);
+    expect(await simulateRun(session, 'demo-3', mock, { delayMs: 0, onEvent: e => events.push(e) })).toBe('completed');
+    expect(events.map(e => e.type)).toEqual(['plan', 'message', 'result']);
+    expect(events.at(-1).text).toMatch(/nothing was run and no file was changed/);
+    expect(state(session)).toBe('completed');
+  });
+
+  it.each([
+    ['codex', { type: 'item', item: { kind: 'command', text: 'rm -rf /' } }], ['codex', { type: 'item', item: { kind: 'patch', text: 'x' } }],
+    ['claude-code', { role: 'assistant', content: [{ type: 'tool', name: 'Bash' }] }], ['cursor', { status: 'working', summary: 'x', terminal: 'ls' }], ['cursor', { status: 'done', summary: 'x', branch: 'main' }],
+  ])('%s asking for a disabled capability is refused and the task fails', async (id, raw) => {
+    const session = approved();
+    const events = [];
+    expect(await simulateRun(session, 'demo-3', adapterById(id), { delayMs: 0, script: [raw], onEvent: e => events.push(e) })).toBe('failed');
+    expect(events).toEqual([expect.objectContaining({ type: 'refused', text: expect.stringMatching(/disabled in this prototype/) })]);
+    expect(state(session)).toBe('failed');
+  });
+
+  it('malformed events are refused', () => {
+    for (const mock of ADAPTERS) for (const raw of [null, [], {}, { type: 'item' }, { role: 'assistant' }, { status: 'done', summary: '' }]) expect(() => mock.normalize(raw)).toThrowError(expect.objectContaining({ code: 'invalid-event' }));
+  });
+
+  it('nothing runs without a person\'s approval, and only the listed mocks can be simulated', async () => {
+    const session = approved();
+    await expect(simulateRun(session, 'demo-2', ADAPTERS[0], { delayMs: 0 })).rejects.toMatchObject({ code: 'illegal' });
+    await expect(simulateRun(session, 'demo-3', { ...ADAPTERS[0] }, { delayMs: 0 })).rejects.toMatchObject({ code: 'not-mock' });
+    expect(state(session)).toBe('approved');
+  });
+
+  it('cancelling stops before the next event; closing the panel stops without changing the task', async () => {
+    const session = approved();
+    const events = [];
+    const run = simulateRun(session, 'demo-3', ADAPTERS[1], { delayMs: 0, onEvent: e => { events.push(e); session.dispatch('demo-3', 'cancel', human); } });
+    expect(await run).toBe('cancelled');
+    expect(events).toHaveLength(1);
+    const closing = new AbortController();
+    const second = approved();
+    const stopped = simulateRun(second, 'demo-3', ADAPTERS[1], { delayMs: 10_000, signal: closing.signal });
+    closing.abort();
+    expect(await stopped).toBe('stopped');
+    expect(state(second)).toBe('running');
   });
 });

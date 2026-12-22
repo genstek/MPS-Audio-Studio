@@ -1,6 +1,7 @@
 import { CAPABILITIES, CASES, CHAT_SCHEMA, CHAT_VERSION, PROVIDERS, validateReply } from './chat-contract.js';
 import { buildSuggestions } from './suggestions.js';
 import { SUPPORTED_RATES } from '../dsp/resample.js';
+import { BANDS, THRESHOLDS } from '../dsp/timeline-analysis.js';
 
 // LAS-120 (M1): the "Local analysis (no AI model)" responder. A bounded set of known intents, each
 // answered only from measurements the app made (Analyze report of the original, and the chat's own
@@ -51,6 +52,17 @@ function sources(context) {
   return out;
 }
 
+// The timeline of the original (LAS-173), when Analyze has measured it for this file. Each row names
+// its 2 s window, so a value for one section is never read as a value for the whole track.
+const position = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+const timelineOf = context => (context.analysis?.report.timeline?.spectral?.length ? context.analysis.report.timeline : null);
+const windowScope = timeline => `one ${timeline.windowSeconds.spectral} s window, hop ${timeline.hopSeconds.toFixed(1)} s`;
+const sectionRow = (timeline, window, label, value) => ({
+  kind: 'measured', label: `${label}, ${position(window.start)}–${position(window.end)}`, value, atSeconds: window.start, positionLabel: position(window.start),
+  provenance: { source: 'original', algorithm: timeline.version, scope: windowScope(timeline) },
+});
+const lowest = (windows, read) => windows.reduce((best, w) => (read(w) !== null && (best === null || read(w) < read(best)) ? w : best), null);
+
 const notMeasured = context => ({
   kind: 'unknown',
   label: 'Not measured yet',
@@ -76,7 +88,9 @@ const handlers = {
     const timeline = context.analysis?.report.timeline;
     if (!context.track.loaded) return reply('timeline', 'Load a track to inspect timeline markers.', {}, context);
     if (!timeline) return reply('timeline', 'The timeline could not be measured for this track.', {}, context);
-    const evidence = timeline.markers.slice(0, 8).map(marker => {
+    const marked = new Set(context.intentionalMarkers ?? []);
+    const open = timeline.markers.filter(marker => !marked.has(marker.id));
+    const evidence = open.slice(0, 8).map(marker => {
       const seconds = Math.floor(marker.start);
       return {
         kind: 'measured', label: marker.title, value: marker.observation, atSeconds: marker.start,
@@ -84,7 +98,7 @@ const handlers = {
         provenance: { source: 'original', algorithm: timeline.version, scope: 'timeline' },
       };
     });
-    return reply('timeline', evidence.length ? 'Use Go to to listen from a marker in the original track.' : 'The timeline found no markers.', { evidence }, context);
+    return reply('timeline', `${evidence.length ? 'Use Go to to listen from a marker in the original track.' : timeline.markers.length ? 'Every marker on the timeline is marked as intentional.' : 'The timeline found no markers.'}${marked.size && evidence.length ? ` ${marked.size} marked as intentional ${marked.size === 1 ? 'is' : 'are'} left out.` : ''}`, { evidence }, context);
   },
   position(context, text) {
     const [, minutes, seconds] = timestamp(text);
@@ -93,9 +107,20 @@ const handlers = {
     if (!context.track.loaded || atSeconds > context.track.durationSeconds) {
       return reply('position', 'That position is outside the loaded track.', {}, context);
     }
-    return reply('position', `Use Go to ${label} to listen from the requested position.`, {
-      evidence: [{ kind: 'capability', label: 'Requested position', value: label, atSeconds }],
-    }, context);
+    const evidence = [{ kind: 'capability', label: 'Requested position', value: label, atSeconds }];
+    const timeline = timelineOf(context);
+    // The measured window that starts closest before the position and still contains it.
+    const window = timeline?.spectral.findLast(w => w.start <= atSeconds && atSeconds <= w.end);
+    if (!window) return reply('position', `Use Go to ${label} to listen from the requested position.${timeline ? '' : ' Analyze the track to see what was measured there.'}`, { evidence }, context);
+    const level = fmt(window.totalDbfs);
+    evidence.push(sectionRow(timeline, window, 'Level', level === null ? 'digital silence' : `${level} dBFS`));
+    for (const band of BANDS) {
+      const share = fmt(window.bands?.[band.id]?.relativeDb);
+      if (share !== null) evidence.push(sectionRow(timeline, window, band.label, `${share} dB relative to the window total`));
+    }
+    const correlation = fmt(window.stereo?.correlation, 2);
+    if (correlation !== null) evidence.push(sectionRow(timeline, window, 'L/R correlation', correlation));
+    return reply('position', `This is what was measured in the original around ${label}. A dip can be the arrangement; compare it with the sections before and after, and listen before changing the EQ.`, { evidence, cases: ['MAYAK-3:08'] }, context);
   },
   help(context) {
     return reply('help', 'I am the local analysis mode: I answer from measurements this app made on your device, and I say so when something is not measured or not supported. Ask about loudness, peaks, stereo/mono, tonal balance (EQ), sample rate, or what is loaded. No AI model is used and nothing leaves your device.', {
@@ -111,7 +136,7 @@ const handlers = {
       : noTrack,
     { kind: 'capability', label: 'Stems loaded', value: String(context.stemCount) },
     { kind: 'capability', label: 'Chain revision', value: context.chainRevision ?? '—' },
-    { kind: context.analysis ? 'capability' : 'unknown', label: 'Original analysis', value: context.analysis ? `Available (${context.analysis.algorithm})` : 'Not analyzed yet' },
+    { kind: context.analysis ? 'capability' : 'unknown', label: 'Original analysis', value: context.analysis ? `Available (${context.analysis.algorithm}, ${context.analysis.provenance?.scope ?? 'whole-file'}${context.analysis.provenance?.timeline ? `; timeline ${context.analysis.provenance.timeline.spectralWindows} windows, ${context.analysis.provenance.timeline.markers} markers` : ''})` : 'Not analyzed yet' },
     { kind: context.measurement ? 'capability' : 'unknown', label: 'Processed measurement', value: context.measurement ? `Available for this chain revision (${context.measurement.algorithm})` : context.measurementStale ? 'Out of date: settings changed' : 'Not measured yet' }];
     return reply('context', t.loaded ? 'This is what I know about the current session.' : 'No track is loaded, so I have no audio measurements.', { evidence }, context);
   },
@@ -144,16 +169,24 @@ const handlers = {
   },
 
   stereo(context) {
-    const caveat = 'Whole-file correlation cannot show width or mono safety per band or per section; time-resolved stereo analysis is planned (LAS-122).';
+    const timeline = timelineOf(context);
+    const caveat = `Whole-file correlation cannot show width or mono safety per band or per section.${timeline ? '' : ' Analyze the track to measure it section by section.'}`;
     if (!context.track.loaded) return reply('stereo', 'I cannot assess stereo without a track.', { evidence: [noTrack] }, context);
     if (context.track.channels === 1) return reply('stereo', 'The track is mono, so there is no stereo image to measure.', { evidence: [{ kind: 'measured', label: 'Channels', value: '1 (mono)', provenance: { source: 'original', algorithm: 'decoder', scope: 'whole file' } }] }, context);
     const rows = sources(context).flatMap(({ source, algorithm, report }) => (report.stereo ? [
       measuredRow(`L/R correlation (${source})`, report.stereo.correlation, '', source, algorithm, 2),
       measuredRow(`Loudness change when summed to mono (${source})`, report.stereo.monoLoudnessChangeDb, 'dB', source, algorithm),
     ] : [])).filter(Boolean);
-    const unsupported = [unsupportedItem('master-width'), unsupportedItem('section-analysis')];
+    if (timeline) {
+      const audible = timeline.spectral.filter(w => w.stereo && w.totalDbfs !== null && w.totalDbfs > THRESHOLDS.audibleDbfs);
+      const phase = lowest(audible, w => w.stereo.correlation);
+      const mono = lowest(audible, w => (w.stereo.monoCancels ? -Infinity : w.stereo.monoFoldDb));
+      if (phase) rows.push(sectionRow(timeline, phase, 'Lowest L/R correlation', fmt(phase.stereo.correlation, 2)));
+      if (mono) rows.push(sectionRow(timeline, mono, 'Largest change when summed to mono', mono.stereo.monoCancels ? 'cancels to silence' : `${fmt(mono.stereo.monoFoldDb)} dB`));
+    }
+    const unsupported = [unsupportedItem('master-width')];
     const actions = context.stemCount > 0 ? [{ capability: 'stem-width', executable: false, label: 'Per-stem width', detail: 'Widen chosen instruments per stem (crossover keeps bass narrow); keep lead vocal and bass centred. Manual control in the Stems mixer.' }] : [];
-    return reply('stereo', rows.length ? `Measured stereo (whole file). ${caveat}` : `Stereo has not been measured yet. ${caveat}`, {
+    return reply('stereo', rows.length ? `Measured stereo (${timeline ? 'whole file, and the weakest sections of the original' : 'whole file'}). ${caveat}` : `Stereo has not been measured yet. ${caveat}`, {
       evidence: rows.length ? rows : [notMeasured(context)],
       actions, unsupported,
       risks: ['Widening the whole mix also widens phase-sensitive synths and strings and can weaken the mono sum.'],
@@ -165,7 +198,7 @@ const handlers = {
     if (!context.track.loaded) return reply('tonal', 'I cannot assess tonal balance without a track.', { evidence: [noTrack] }, context);
     if (!context.measurement) {
       return reply('tonal', 'For tonal balance I need the original-vs-processed measurement of your current settings (the same one Suggestions uses).', {
-        evidence: [notMeasured(context)], unsupported: [unsupportedItem('dynamic-eq'), unsupportedItem('section-analysis')], cases: ['MAYAK-3:08'],
+        evidence: [notMeasured(context)], unsupported: [unsupportedItem('dynamic-eq')], cases: ['MAYAK-3:08'],
       }, context);
     }
     const items = buildSuggestions(context.measurement.report, { chain: context.chainParams, sampleRate: context.measurement.report.sampleRate ?? context.track.sampleRate, projectId: context.projectId, mediaId: context.mediaId });
@@ -187,7 +220,7 @@ const handlers = {
       evidence: evidence.length ? evidence : items.filter(i => i.unsupportedReason).map(i => ({ kind: 'unknown', label: i.title, value: i.unsupportedReason })),
       actions,
       risks: [items[0]?.limitations].filter(Boolean),
-      unsupported: [unsupportedItem('dynamic-eq'), unsupportedItem('section-analysis')],
+      unsupported: [unsupportedItem('dynamic-eq')],
       cases: ['MAYAK-3:08', 'LISTENED-PREFERENCE'],
     }, context);
   },

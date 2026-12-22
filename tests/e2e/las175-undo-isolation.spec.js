@@ -107,6 +107,8 @@ async function setup(page, layout) {
   await studio.win('Space').getByLabel('Space on', { exact: true }).check();
   await studio.spc(27);
   const initial = await stored(page);
+  // The one shared history says which module its next step belongs to, in every editor.
+  for (const name of ['EQ', 'Limiter']) await expect(studio.undoButton(name)).toHaveAttribute('title', 'Undo the last change (Space)');
   expect(initial.compressor).toMatchObject({ enabled: true, ratio: 3.5 });
   expect(initial.limiter).toMatchObject({ enabled: true, ceiling: -2.5 });
   expect(initial.space).toMatchObject({ enabled: true, mix: 27 });

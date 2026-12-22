@@ -24,6 +24,8 @@ Status: **proposed** (LAS-20), for Gennady's review. Applies to the browser stud
 | Consents | Server SQLite `consents` | Owner | Owner | No |
 | Audit events (type, hashed user id, item id, time) | Server SQLite `audit` | Server operator | Server | No; never contain audio, passwords, tokens or signed URLs |
 | Server logs | Process stdout | Operator | Server | No; request logs show method, path without query, status, duration |
+| AI usage counts (user, day, provider, tokens, requests) | Server SQLite `ai_usage` | Server | AI gateway, off by default ([ai/GATEWAY.md](ai/GATEWAY.md)) | No; the question and the answer are never stored |
+| AI provider keys | Server environment only | Operator | Operator | Sent only to that provider; never to the browser, logs or storage |
 | Server secret (link signing) | `MPS_DATA_DIR/server-secret` (0600) | Server | First start | Never sent to the browser |
 | Test artifacts (Playwright report, traces) | Developer machine | Developer | Test runs | Only if someone attaches them; auth tests disable traces (LAS-21) and LAS-25 scans artifacts |
 | Backups | None in development | — | — | Production: encrypted, expire after 30 days (to be configured) |
@@ -32,7 +34,7 @@ Status: **proposed** (LAS-20), for Gennady's review. Applies to the browser stud
 1. **Browser ↔ device:** the studio reads files the user picks; it never writes to them.
 2. **Browser ↔ studio server (same origin `/api`):** authenticated by session cookie; state-changing requests need `X-MPS-Request: 1` and an allowed `Origin`. Audio crosses only on explicit library upload, owner download, or deletion requests.
 3. **Studio server ↔ storage:** the server alone touches SQLite and blobs; paths are generated, never taken from users.
-4. **Studio server ↔ external services:** mail provider (production) and future processing services. Audio crosses this boundary only after consent for that recipient.
+4. **Studio server ↔ external services:** mail provider (production) and future processing services. Audio crosses this boundary only after consent for that recipient. The AI gateway (off by default) sends typed text and rounded measurements, never audio, after a single-use approval.
 
 ## Retention and deletion
 | Item | Retention | Deletion |
@@ -45,6 +47,7 @@ Status: **proposed** (LAS-20), for Gennady's review. Applies to the browser stud
 | Account | Until the user deletes it (password required) | Immediate purge of users, sessions, tokens, projects, assets, blobs, jobs, consents, outbox entries; audit keeps only a hashed id for 90 days |
 | Backups (production only) | Up to 30 days | Deleted data disappears from backups when they expire; it is **not** erased from existing backups immediately |
 | Audit events | 90 days | Sweep |
+| AI usage counts | 90 days | Deleted when newer counts are written; per-user counts also with the account |
 
 ## External processing consent
 - A consent names one recipient, its location and its retention, and is given in a dialog that also offers Cancel. Cancel sends nothing.

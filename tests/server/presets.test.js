@@ -169,13 +169,13 @@ describe('links to reference profiles and deletion', () => {
     db.close();
   });
 
-  test('a database from sprint 05 (schema v4) upgrades to v5 in place', () => {
+  test('a database from sprint 05 (schema v4) upgrades in place', () => {
     const path = join(server.dataDir, 'old.db');
     const old = new DatabaseSync(path);
     MIGRATIONS.slice(0, 4).forEach((sql, i) => { old.exec(sql); old.exec(`PRAGMA user_version = ${i + 1}`); });
     old.close();
     const upgraded = openDatabase(path);
-    expect(upgraded.prepare('PRAGMA user_version').get().user_version).toBe(5);
+    expect(upgraded.prepare('PRAGMA user_version').get().user_version).toBe(MIGRATIONS.length);
     for (const table of ['presets', 'preferences', 'decisions']) expect(upgraded.prepare('SELECT name FROM sqlite_master WHERE name = ?').get(table), table).toBeTruthy();
     upgraded.close();
   });
