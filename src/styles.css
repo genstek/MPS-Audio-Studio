@@ -172,6 +172,7 @@ button.danger { border-color: #c17474; background: #4d2428; }
 }
 .error { margin: 0 16px var(--space); padding: clamp(4px, 1dvh, 14px) 12px; background: #4d2428; border: 1px solid #c17474; border-radius: 5px; font-size: 13px; }
 footer { letter-spacing: .3px; font-size: 10px; line-height: 1.6; }
+footer > button.link { flex: none; min-height: 0; font-size: inherit; line-height: inherit; }
 .connection { color: #adc6bd; white-space: nowrap; }
 /* LAS-169: compact the desktop masthead near the 761px layout boundary.
    Up to 1180px: macOS system fonts are wider, so the full-size header needs about 1080px.
@@ -523,6 +524,10 @@ dialog .file-picker { grid-area: auto; }
 .timeline-markers button { width: 100%; text-align: left; }
 .timeline-markers button[aria-pressed="true"] { outline: 2px solid #e0a43a; }
 .marker-time { font-variant-numeric: tabular-nums; color: #a7b2bc; margin-right: 6px; }
+.marker-intent { color: #80d1e0; }
+.dev-agents ul, .dev-agents ol { list-style: none; padding: 0; display: grid; gap: 10px; }
+.dev-agents > ul > li { padding: 10px; border: 1px solid #39434c; border-radius: 6px; }
+.dev-agents .tag { font-size: 11px; color: #d7af6c; }
 .timeline-detail { margin-top: 8px; padding: 8px; border: 1px solid #52616c; border-radius: 6px; }
 
 /* AI Co-Producer chat drawer (LAS-120): fixed over the right edge, scrolls inside itself, never

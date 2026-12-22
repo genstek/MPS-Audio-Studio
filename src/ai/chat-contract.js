@@ -1,6 +1,8 @@
 import { SUPPORTED_RATES } from '../dsp/resample.js';
 import { validateEqPayload } from './eq-proposal.js';
 import { ANALYSIS_VERSION } from '../dsp/analysis.js';
+import { buildMeasurementContext } from '../analysis-report.js';
+import { isIntentional } from '../marker-intent.js';
 
 // LAS-120 (M1): versioned, provider-independent contract of the AI Co-Producer chat. In M1 only the
 // on-device "Local analysis" responder answers; it is deterministic and uses only measurements the
@@ -34,7 +36,7 @@ export const CAPABILITIES = Object.freeze({
   'dynamic-eq': { label: 'Dynamic EQ', available: false, planned: 'M5 (separate DSP PR)' },
   multiband: { label: 'Multiband compression', available: false, planned: 'M5 (separate DSP PR)' },
   automation: { label: 'Parameter automation / section-specific processing', available: false, planned: 'M5 (separate DSP PR)' },
-  'section-analysis': { label: 'Time-resolved (per-section) spectral and stereo analysis', available: false, planned: 'M3 / LAS-122' },
+  'section-analysis': { label: 'Time-resolved (per-section) spectral and stereo analysis', available: true, executable: false, where: 'Analyze → Timeline (original file, 2 s windows)' },
 });
 
 // Small, versioned case library (reasoning patterns from docs/audio-engineering, not presets).
@@ -54,9 +56,10 @@ export const EVIDENCE_KINDS = ['measured', 'capability', 'case', 'unknown'];
 // samples are never copied in. `analysis` = { file, report } of the Analyze dialog (original file);
 // `measurement` = { mediaId, revision, report: { original, processed, sampleRate } } of the chat's own
 // original-vs-processed render. Either is ignored when it belongs to another file or chain.
-export function buildChatContext({ track = null, file = null, analysis = null, measurement = null, chainParams = null, chainRevision = null, projectId = null, mediaId = null, stemCount = 0 }) {
+export function buildChatContext({ track = null, file = null, analysis = null, measurement = null, chainParams = null, chainRevision = null, projectId = null, mediaId = null, stemCount = 0, intents = [] }) {
   const original = analysis && analysis.file === file && file ? analysis.report : null;
   const processedFresh = measurement && measurement.mediaId === mediaId && measurement.revision === chainRevision ? measurement.report : null;
+  const timeline = original?.timeline ?? null;
   return {
     projectId,
     mediaId,
@@ -66,7 +69,9 @@ export function buildChatContext({ track = null, file = null, analysis = null, m
     eqEnabled: chainParams ? chainParams.eq?.enabled !== false : null,
     limiterCeilingDbtp: chainParams?.limiter?.enabled ? chainParams.limiter.ceiling : null,
     chainParams,
-    analysis: original ? { source: 'original', algorithm: original.version ?? ANALYSIS_VERSION, report: original } : null,
+    analysis: original ? { source: 'original', algorithm: original.version ?? ANALYSIS_VERSION, report: original, provenance: buildMeasurementContext(original) } : null,
+    // Markers the user called intentional: kept in the measurement, left out of the advice.
+    intentionalMarkers: timeline ? timeline.markers.filter(m => isIntentional(m, intents)).map(m => m.id) : [],
     measurement: processedFresh ? { algorithm: processedFresh.processed?.version ?? ANALYSIS_VERSION, report: processedFresh } : null,
     measurementStale: Boolean(measurement && measurement.mediaId === mediaId && measurement.revision !== chainRevision),
   };
