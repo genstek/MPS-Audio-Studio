@@ -1,3 +1,4 @@
+import { channelSummary } from './channel-summary.js';
 // How a track-analysis report is shown (LAS-26) as plain data. The analysis dialog and the saved
 // PDF (LAS-172) both render these rows, so the saved text is the text on screen.
 
@@ -37,6 +38,7 @@ export function displayRows(report) {
     ['Correlation (L/R)', stereo.correlation === null ? '—' : signed(stereo.correlation, 2)],
     ['Side relative to mid', stereo.channelsIdentical ? 'No side signal (left = right)' : level(stereo.sideToMidDb, 'dB')],
     ['Balance (left − right)', stereo.balanceDb === null ? '—' : `${signed(stereo.balanceDb)} dB`],
+    ...(report.channelStability ? [['Full-track L/R', channelSummary(report.channelStability)]] : []),
     ['Loudness change in mono', stereo.monoLoudnessChangeDb === null ? (stereo.correlation !== null && stereo.correlation < -0.9 ? 'Cancels to silence' : '—') : `${signed(stereo.monoLoudnessChangeDb)} LU`],
   ];
   const bands = spectrum.bands.map(band => ({

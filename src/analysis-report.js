@@ -106,6 +106,7 @@ export function buildReportJson(report, { analyzedAt, timeZone = timeZoneOf(anal
       dcOffsetFractionOfFullScale: levels.dcOffset.map(num),
     },
     clipping: { clippedSamples: num(clipping.clippedSamples), clippedRuns: num(clipping.clippedRuns) },
+    ...(report.channelStability ? { channelStability: report.channelStability } : {}),
     stereo: stereo && {
       correlation: num(stereo.correlation),
       sideToMidDb: num(stereo.sideToMidDb),
