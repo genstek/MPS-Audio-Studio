@@ -1,3 +1,4 @@
+import { channelSummary } from './channel-summary.js';
 import React, { useRef, useState, useSyncExternalStore } from 'react';
 import { ListenSwitch } from './ListeningControls.jsx';
 import { parseChain } from './dsp/chain-params.js';
@@ -304,6 +305,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
               </div>
               <p className="fine-print" aria-live="polite">{render?.running ? render.stage : render?.report ? `Rendered ${render.report.files.length} files${render.report.silent.length ? `; muted or not soloed, so not rendered: ${render.report.silent.join(', ')}` : ''}.` : 'Renders from the files themselves: every audible stem through its chain, gain, pan and offset, summed through the master chain. Samples beyond full scale are clipped and counted, never normalised. Stems with different sample rates are converted to the highest one.'}</p>
               {render?.report?.converted.length > 0 && <p className="fine-print">Sample rate converted before rendering: {render.report.converted.map(c => `${c.name} (${c.from.toLocaleString('en-US')} → ${c.to.toLocaleString('en-US')} Hz)`).join(', ')}. Converting up adds no detail; the files are unchanged.</p>}
+              {render?.report && <p className="fine-print">Master full-track L/R · {channelSummary(render.report.channelStability)}</p>}
               {render?.report && (() => {
                 // Warnings quote values measured on the rendered stem files (not estimates).
                 const warnings = render.report.files.flatMap(f => (f.stereo ? stereoWarnings(f.name, f.stereo, f.stereo.low, f.stereo.crossoverHz) : []));

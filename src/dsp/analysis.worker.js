@@ -1,3 +1,4 @@
+import { scanChannels } from './channel-stability.mjs';
 import { analyze } from './analysis.js';
 import { analyzeTimeline } from './timeline-analysis.js';
 import { decodeWav, WavDecodeError } from './wav-decode.js';
@@ -21,6 +22,10 @@ self.onmessage = async ({ data: { file, segment, timeline } }) => {
     self.postMessage({ type: 'progress', stage: 'Measuring loudness, peaks, stereo and spectrum…' });
     const report = analyze(audio.samples, audio.sampleRate, segment ?? {});
     report.input = { ...report.input, name: file.name, bytes: file.size, sha256, encoding: audio.encoding, bitsPerSample: audio.bitsPerSample, fileDuration };
+    if (!segment && audio.channels === 2) {
+      const [left, right] = audio.samples;
+      report.channelStability = scanChannels(audio.frames, audio.sampleRate, i => left[i], i => right[i]);
+    }
     if (timeline && !segment) {
       // Time-indexed series over the whole file (LAS-173). Read-only; progress is reported by percent.
       let lastPercent = -1;

@@ -1,3 +1,4 @@
+import { scanExport } from './channel-stability.mjs';
 import { renderChain, spaceTailSeconds } from './chain.js';
 import { renderSegment } from './segment-render.js';
 import { analyze } from './analysis.js';
@@ -109,6 +110,7 @@ self.onmessage = async ({ data: { mode, file, params, bitDepth = 24, segment, re
     const report = {
       name: file.name.replace(/\.wav$/i, '') + (resampleOnly ? `-${outRate / 1000}k` : '-master') + '.wav',
       sampleRate: outRate,
+      channelStability: scanExport(bytes),
       sourceSampleRate: source.sampleRate,
       resampled: converting,
       resampleOnly,
@@ -158,5 +160,5 @@ async function renderStems(list, master, bitDepth) {
     };
   };
   const files = [describe('stem-master.wav', mix.combined), ...mix.strips.map(strip => describe(`${strip.name.replace(/\.wav$/i, '')}-stem.wav`, strip.channels, strip.stereo))];
-  self.postMessage({ type: 'done', report: { files: files.map(({ bytes, ...rest }) => ({ ...rest, bytes: bytes.byteLength })), silent: mix.silent, converted, latencyCompensatedSamples: mix.latency }, bytes: files.map(f => f.bytes) }, files.map(f => f.bytes));
+  self.postMessage({ type: 'done', report: { channelStability: scanExport(files[0].bytes), files: files.map(({ bytes, ...rest }) => ({ ...rest, bytes: bytes.byteLength })), silent: mix.silent, converted, latencyCompensatedSamples: mix.latency }, bytes: files.map(f => f.bytes) }, files.map(f => f.bytes));
 }

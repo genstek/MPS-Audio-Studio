@@ -1,3 +1,4 @@
+import { channelSummary } from './channel-summary.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { startRender } from './render-client.js';
 import { spaceTailSeconds } from './dsp/chain.js';
@@ -117,6 +118,7 @@ export function ExportDialog({ file, params }) {
                 ['Integrated loudness', level(report.integratedLufs, 'LUFS')],
                 ['True peak (4× oversampled)', level(report.truePeakDbtp, 'dBTP')],
                 ['Sample peak', level(report.samplePeakDbfs, 'dBFS')],
+                ['Full-track L/R', channelSummary(report.channelStability)],
                 ['Clipped samples', report.clippedSamples ? `${report.clippedSamples} (${clippingAdvice(report)})` : 'None'],
                 ['Latency compensated', `${report.latencyCompensatedSamples} samples`],
               ].map(([name, value]) => <tr key={name}><th scope="row">{name}</th><td>{value}</td></tr>)}
