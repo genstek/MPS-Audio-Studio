@@ -1,13 +1,19 @@
+import { metadataChunks } from './wav-metadata.js';
+
 // PCM WAV encoder for export (LAS-28). 24-bit is written without dither (its rounding error is at
 // −144 dBFS); 16-bit adds TPDF dither of ±1 LSB before rounding, from a seeded generator so the
-// same render always gives the same file. Samples beyond full scale are clipped and counted.
-export function encodeWav(channels, sampleRate, { bitDepth = 24, seed = 1 } = {}) {
+// same render always gives the same file. Samples beyond full scale are clipped and counted. `metadata` (#56)
+// adds title, artist and so on after the audio.
+export function encodeWav(channels, sampleRate, { bitDepth = 24, seed = 1, metadata = null } = {}) {
   if (bitDepth !== 24 && bitDepth !== 16) throw new Error('Export supports 24-bit and 16-bit PCM.');
   const frames = channels[0].length;
   const width = bitDepth / 8;
   const blockAlign = channels.length * width;
   const dataSize = frames * blockAlign;
-  const bytes = new ArrayBuffer(44 + dataSize + (dataSize % 2));
+  const extra = metadata ? metadataChunks(metadata) : new Uint8Array(0);
+  const audioEnd = 44 + dataSize + (dataSize % 2);
+  const bytes = new ArrayBuffer(audioEnd + extra.length);
+  new Uint8Array(bytes).set(extra, audioEnd);
   const view = new DataView(bytes);
   const text = (offset, value) => { for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i)); };
   text(0, 'RIFF'); view.setUint32(4, bytes.byteLength - 8, true); text(8, 'WAVE');

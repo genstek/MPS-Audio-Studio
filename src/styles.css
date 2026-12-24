@@ -632,3 +632,8 @@ dialog .file-picker { grid-area: auto; }
 .stage-name { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 1.4; color: #c8d1d9; pointer-events: none; }
 .stage-experiment summary { font-size: 13px; color: #aebac4; cursor: pointer; }
 .stage-experiment[open] { display: grid; gap: 8px; }
+/* Title, artist and so on in the export (issue #56) */
+.export-information summary { font-size: 13px; color: #aebac4; cursor: pointer; }
+.export-information fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 14px; border: 0; padding: 0; margin: 8px 0; }
+.export-information label { display: grid; gap: 3px; font-size: 12px; color: #aebac4; }
+.export-information input { min-width: 0; }
