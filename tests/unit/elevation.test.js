@@ -1,5 +1,5 @@
-import { beforeAll, expect, test } from 'vitest';
-import { direction } from '../../src/elevation.js';
+import { beforeAll, expect, test, vi } from 'vitest';
+import { direction, prepareHrtf } from '../../src/elevation.js';
 import { createStemSession } from '../../src/stem-session.js';
 
 // LAS-261: the switching of the height prototype with Web Audio stand-ins (sound: tests/e2e/headphone-height.spec.js).
@@ -47,4 +47,32 @@ test('a browser without the panner leaves the stem in stereo and says so', async
   const id = session.add({ duration: 1, numberOfChannels: 1 }, { name: 'a', sampleRate: 48000, channels: 1 });
   await expect(session.setElevation(id, {})).rejects.toThrow(/stays in normal stereo/);
   expect(session.elevation()).toBeNull();
+});
+
+test('the headphone filters get time to load, once per sample rate; a browser that hangs ends in an error', async () => {
+  vi.useFakeTimers();
+  const made = [];
+  let finishes = true;
+  vi.stubGlobal('OfflineAudioContext', class {
+    constructor(channels, length, rate) { this.rate = rate; this.destination = new Node(); this.started = null; made.push(this); }
+    startRendering() { this.started = performance.now(); return finishes ? Promise.resolve() : new Promise(() => {}); }
+  });
+  const begun = performance.now();
+  const first = prepareHrtf(48000);
+  expect(prepareHrtf(48000)).toBe(first);
+  await vi.advanceTimersByTimeAsync(400);
+  await first;
+  expect(made).toHaveLength(1);
+  expect(made[0].started - begun).toBeGreaterThanOrEqual(400);
+  finishes = false;
+  const failed = expect(prepareHrtf(44100)).rejects.toThrow('did not load its headphone filters');
+  await vi.advanceTimersByTimeAsync(5000);
+  await failed;
+  finishes = true;
+  const again = prepareHrtf(44100);
+  await vi.advanceTimersByTimeAsync(400);
+  await again;
+  expect(made).toHaveLength(3);
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
