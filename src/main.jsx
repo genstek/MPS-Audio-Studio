@@ -13,6 +13,7 @@ import { useChainSettings } from './useChainSettings.js';
 import { ReferencesDialog } from './ReferencesDialog.jsx';
 import { CompareDialog } from './CompareDialog.jsx';
 import { StemsDialog } from './StemsDialog.jsx';
+import { AlbumDialog } from './AlbumDialog.jsx';
 import { MAX_AUDIO_FILE_LABEL } from './file-limits.js';
 import { MasterLevel } from './MasterLevel.jsx';
 import { clampMasterDb } from './monitor-bus.js';
@@ -90,6 +91,7 @@ function App() {
   const importInput = useRef(null);
   // Master Level (LAS-68) and how many stems are loaded (the fader works for either).
   const [masterDb, setMasterDb] = useState(storedMasterDb);
+  const [albumOpen, setAlbumOpen] = useState(false);
   // Stem session summary (LAS-34/35) for Master Level, projects and the channel banks: one shared
   // store over the engine's session (LAS-45 Stage 2), not a copy per component.
   const [stemStore] = useState(createStemStore);
@@ -281,7 +283,7 @@ function App() {
       </header>
 
       <section id="transport-region" tabIndex={-1} className="transport panel" aria-label="Transport">
-        <ProjectArea name={project.project.name} onNew={project.requestNew} onOpen={project.open} onSave={project.save} onSaveAs={project.saveAs} disabled={Boolean(busy)} />
+        <ProjectArea name={project.project.name} onNew={project.requestNew} onOpen={project.open} onSave={project.save} onSaveAs={project.saveAs} onAlbum={() => setAlbumOpen(true)} disabled={Boolean(busy)} />
         <div className="transport-buttons">
           <WithHelp id="transport.rewind"><SeekButton direction={-1} onSkip={skip} disabled={!track || Boolean(busy)} /></WithHelp>
           <WithHelp id="transport.play"><button className="primary" onClick={play} disabled={!track || busy || status === 'Playing'}><span aria-hidden="true">▶</span> {layout !== 'classic' && track && stemCount > 0 ? 'Play WAV' : 'Play'}</button></WithHelp>
@@ -343,6 +345,7 @@ function App() {
       <NewProjectDialog open={project.newOpen} onCreate={project.create} onCancel={project.cancelNew} />
       <UnsavedDialog prompt={project.prompt} onChoose={project.answer} />
       <RelinkDialog missing={project.missing} open={project.relink.open} busy={project.relink.busy} problem={project.relink.problem} onRelink={project.relinkFile} onClose={project.closeRelink} />
+      <AlbumDialog open={albumOpen} onClose={() => setAlbumOpen(false)} params={chain.params} />
       <footer><span className="connection">LOCAL / WEB AUDIO</span><span>Playback, processing, analysis and WAV export run on this device.</span><DevAgentsDialog /></footer>
     </main>
   );
