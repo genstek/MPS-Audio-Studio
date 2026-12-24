@@ -34,7 +34,7 @@ Off by default. It adds early reflections beside the unchanged direct sound:
 - The reflections are fixed taps 5 to 57 ms after the pre-delay, at different times left and right, without feedback. The low cut keeps the bass out of them.
 - The direct sound keeps its pan and level, so a centred lead stays centred and the strip gets a little louder as it goes back. **Compare without depth** plays the stem without reflections, raised to the same average level (measured on the loudest 10 s of its file, without its chain). This is for listening only: it is not saved and never exported.
 - Depth, delay, pan and width do not feed each other. Mute, solo, seek, pause and the export tail work as for the [delay](STEM_DELAY.md); the tail is under 0.2 s.
-- **Depth is not height.** Reflections make a sound seem further away, not higher.
+- **Depth is not height.** Reflections make a sound seem further away, not higher.  A headphone experiment is described in [HEADPHONE_ELEVATION_STUDY.md](HEADPHONE_ELEVATION_STUDY.md).
 - On clicks and single drums a high amount can be heard as separate echoes. Mono fold-down combs the reflections slightly; the render report warns when a rendered stem loses too much in mono.
 - Saved per stem as `depth`, with a `depth` automation lane. Older files load with it off.
 

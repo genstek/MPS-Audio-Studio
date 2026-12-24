@@ -3,10 +3,8 @@ import { pan } from './dsp/stem-render.js';
 
 const WINDOW_SECONDS = 10;
 
-// How much louder (dB, average power of both channels) a stem is with its reflections than without,
-// measured on the loudest ten seconds of its own file. Its chain, width and automation are left out:
-// this is for a fair comparison by ear, not a meter.
-export function depthMatchDb({ buffer, pan: position, depth }, amount) {
+// The loudest ten seconds of a file (all of a shorter one), as channel data.
+export function loudestPart(buffer) {
   const rate = buffer.sampleRate;
   const channels = Array.from({ length: Math.min(2, buffer.numberOfChannels) }, (_, c) => buffer.getChannelData(c));
   const seconds = Array.from({ length: Math.ceil(buffer.length / rate) }, (_, s) => {
@@ -19,7 +17,15 @@ export function depthMatchDb({ buffer, pan: position, depth }, amount) {
     const sum = seconds.slice(s, s + WINDOW_SECONDS).reduce((a, b) => a + b, 0);
     if (sum > best) { best = sum; from = s; }
   }
-  const part = channels.map(channel => channel.subarray(from * rate, (from + WINDOW_SECONDS) * rate));
+  return channels.map(channel => channel.subarray(from * rate, (from + WINDOW_SECONDS) * rate));
+}
+
+// How much louder (dB, average power of both channels) a stem is with its reflections than without,
+// measured on the loudest ten seconds of its own file. Its chain, width and automation are left out:
+// this is for a fair comparison by ear, not a meter.
+export function depthMatchDb({ buffer, pan: position, depth }, amount) {
+  const rate = buffer.sampleRate;
+  const part = loudestPart(buffer);
   const dry = pan(part, position);
   const wet = renderStemDepth(part, { ...depth, amount }, rate);
   let without = 0, withDepth = 0;
