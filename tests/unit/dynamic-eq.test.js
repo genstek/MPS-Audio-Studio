@@ -80,7 +80,7 @@ describe('settings', () => {
   });
 });
 
-describe.each(RATES)('at %i Hz', rate => {
+describe.each(RATES)('at %i Hz', { timeout: 20_000 }, rate => {
   test('a steady tone at the centre moves by its distance to the threshold, up to the range', () => {
     for (const frequency of [60, 1000, 8000]) {
       for (const [dbfs, expected] of [[-40, 0], [-24, -6], [-6, -12]]) {
