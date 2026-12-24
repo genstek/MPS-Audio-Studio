@@ -64,7 +64,7 @@ export function unifyRates(stems, { bitDepth = 24, onProgress = () => {} } = {})
 // stems: [{ name, sampleRate, channels: Float32Array[] (1 or 2), offsetFrames, gainDb, pan, mute,
 // solo, params (mps-chain) }]; master: mps-chain. Returns the combined master and each audible
 // strip's output (after its chain, gain, pan and offset; before the master), all session-long.
-export function renderStemMix({ stems, master, onProgress = () => {} }) {
+export function renderStemMix({ stems, master, masterOnly = false, onProgress = () => {} }) {
   if (!stems.length) throw new StemRenderError('Add stems first.');
   const rates = [...new Set(stems.map(stem => stem.sampleRate))];
   if (rates.length > 1) throw new StemRenderError(`Rendering needs one sample rate for all stems; these have ${rates.map(r => `${r} Hz`).join(' and ')}. Convert them with unifyRates() first.`);
@@ -73,7 +73,9 @@ export function renderStemMix({ stems, master, onProgress = () => {} }) {
   const sampleRate = rates[0];
   const frames = stems.reduce((longest, stem) => Math.max(longest, stem.offsetFrames + stem.channels[0].length), 0);
   const playing = stems.filter(stem => audible(stem, stems));
-  const strips = playing.map((stem, i) => {
+  const strips = [];
+  const bus = [new Float32Array(frames), new Float32Array(frames)];
+  playing.forEach((stem, i) => {
     onProgress(`Rendering ${stem.name}…`, (0.8 * i) / Math.max(1, playing.length));
     // Silence after the stem's end lets its chain's tail run on to the end of the session.
     const padded = stem.channels.map(channel => { const p = new Float32Array(frames - stem.offsetFrames); p.set(channel); return p; });
@@ -82,16 +84,20 @@ export function renderStemMix({ stems, master, onProgress = () => {} }) {
     const width = validateStemWidth(stem.width);
     const widened = applyStemWidth(processed.map(channel => channel.map(v => v * gain)), width, sampleRate);
     const [left, right] = pan(widened, stem.pan);
+    // Sum in the same order for both paths. A mixdown needs no per-strip buffers or WAVs.
+    for (let n = 0; n < left.length; n++) {
+      bus[0][n + stem.offsetFrames] += left[n];
+      bus[1][n + stem.offsetFrames] += right[n];
+    }
+    if (masterOnly) return;
     const out = [new Float32Array(frames), new Float32Array(frames)];
     out[0].set(left, stem.offsetFrames);
     out[1].set(right, stem.offsetFrames);
     // Measured on what the strip sends to the bus: zero-lag correlation and mono fold-down, and the
     // same below the stem's bass crossover.
     const stereo = { ...measureStereo(out[0], out[1]), low: measureLowBand(out[0], out[1], width.crossoverHz, sampleRate), crossoverHz: width.crossoverHz };
-    return { name: stem.name, channels: out, stereo };
+    strips.push({ name: stem.name, channels: out, stereo });
   });
-  const bus = [new Float32Array(frames), new Float32Array(frames)];
-  for (const strip of strips) for (let c = 0; c < 2; c++) for (let n = 0; n < frames; n++) bus[c][n] += strip.channels[c][n];
   onProgress('Rendering the master chain…', 0.85);
   const combined = renderChain(validateChain(master), bus, sampleRate);
   return { sampleRate, frames, combined: combined.channels, latency: combined.latency, strips, silent: stems.filter(stem => !audible(stem, stems)).map(stem => stem.name) };

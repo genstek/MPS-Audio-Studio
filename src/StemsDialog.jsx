@@ -1,3 +1,4 @@
+import { downloadBlob, snapshotStems } from './stem-mix.js';
 import { channelSummary } from './channel-summary.js';
 import React, { useRef, useState, useSyncExternalStore } from 'react';
 import { ListenSwitch } from './ListeningControls.jsx';
@@ -10,12 +11,7 @@ import { MAX_AUDIO_FILE_LABEL } from './file-limits.js';
 import { MasterLevel } from './MasterLevel.jsx';
 import { matchStems, parseStemSession, serializeStemSession } from './stem-session-file.js';
 
-const download = (blob, name) => {
-  const url = URL.createObjectURL(blob);
-  const link = Object.assign(document.createElement('a'), { href: url, download: name });
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-};
+const download = downloadBlob;
 // A settings file for one stem: an mps-chain settings file or an mps-preset file.
 async function readChainFile(file) {
   const text = await file.text();
@@ -192,7 +188,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
     renderJob.current?.cancel();
     setError('');
     setRender({ running: true, stage: 'Starting…' });
-    const list = engine.current.stemSession().stems().map(s => ({ file: s.file, name: s.name, offsetSeconds: s.offset, gainDb: s.gainDb, pan: s.pan, width: s.width, mute: s.mute, solo: s.solo, params: s.params }));
+    const list = snapshotStems(engine.current.stemSession().stems());
     const job = startRender(null, { mode: 'stems', stems: list, params: chain.params, bitDepth }, ({ stage }) => setRender(r => (r?.running ? { running: true, stage } : r)));
     renderJob.current = job;
     job.result.then(({ report, bytes }) => {

@@ -25,8 +25,8 @@ const peakOf = channel => channel.reduce((max, value) => Math.max(max, Math.abs(
 
 self.onmessage = async ({ data: { mode, file, params, bitDepth = 24, segment, reference, stems, includeTail = false, targetSampleRate = null, resampleOnly = false } }) => {
   try {
-    if (mode === 'stems') {
-      await renderStems(stems, params, bitDepth); // awaited, so its errors reach the catch below
+    if (mode === 'stems' || mode === 'stem-mix') {
+      await renderStems(stems, params, bitDepth, mode === 'stem-mix'); // awaited, so its errors reach the catch below
       return;
     }
     self.postMessage({ type: 'progress', stage: 'Reading the file…', fraction: 0 });
@@ -141,7 +141,7 @@ self.onmessage = async ({ data: { mode, file, params, bitDepth = 24, segment, re
 // Stem master (LAS-35): every stem is decoded from its own file, converted to the highest
 // rate among the stems when they differ (LAS-126; reported per stem), rendered through its own chain, gain, pan and offset, summed and rendered through the master chain. Samples beyond
 // full scale are clipped and counted in the report, never normalised.
-async function renderStems(list, master, bitDepth) {
+async function renderStems(list, master, bitDepth, masterOnly) {
   const decoded = [];
   for (const [i, stem] of list.entries()) {
     self.postMessage({ type: 'progress', stage: `Reading ${stem.name}…`, fraction: 0.05 * (i / list.length) });
@@ -149,7 +149,7 @@ async function renderStems(list, master, bitDepth) {
     decoded.push({ ...stem, sampleRate: audio.sampleRate, channels: audio.samples });
   }
   const { stems: unified, converted } = unifyRates(decoded, { bitDepth, onProgress: (stage, fraction) => self.postMessage({ type: 'progress', stage, fraction: 0.05 + 0.2 * fraction }) });
-  const mix = renderStemMix({ stems: unified, master, onProgress: (stage, fraction) => self.postMessage({ type: 'progress', stage, fraction: 0.25 + 0.6 * fraction }) });
+  const mix = renderStemMix({ stems: unified, master, masterOnly, onProgress: (stage, fraction) => self.postMessage({ type: 'progress', stage, fraction: 0.25 + 0.6 * fraction }) });
   self.postMessage({ type: 'progress', stage: 'Writing the WAV files…', fraction: 0.9 });
   const describe = (name, channels, stereo = null) => {
     const { bytes, clippedSamples } = encodeWav(channels, mix.sampleRate, { bitDepth });

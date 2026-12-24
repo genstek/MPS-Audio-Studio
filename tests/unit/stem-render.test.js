@@ -119,3 +119,20 @@ describe('LAS-127 stems with different sample rates', () => {
     expect(Math.abs(stems[0].channels[0].length - 48000)).toBeLessThanOrEqual(1);
   });
 });
+
+test('LAS-255: master-only render matches the full 24-strip render sample for sample', () => {
+  const stems = Array.from({ length: 24 }, (_, i) => stem('part', [
+    impulse(1600, 100 + i * 40, 0.3), impulse(1600, 101 + i * 40, 0.1),
+  ], {
+    pan: i / 12 - 1, gainDb: -i / 2, offsetFrames: 3 * i,
+    width: { enabled: true, width: 1.35, crossoverHz: 150 },
+    params: i === 23 ? heavy() : bypassChain(),
+  }));
+  const master = heavy();
+  const full = renderStemMix({ stems, master });
+  const mix = renderStemMix({ stems, master, masterOnly: true });
+  expect(full.strips).toHaveLength(24);
+  expect(mix.strips).toHaveLength(0);
+  expect(mix.combined).toEqual(full.combined);
+  expect(mix.frames).toBe(1669);
+});
