@@ -31,7 +31,7 @@ A change of band type or stereo choice first lets the moving gain return to 0, s
 
 ## Older files
 
-A band without `dynamic` is a static band. That covers schema v1 to v4, EQ section presets, and anything that writes plain filters. A version 4 file renders with the same samples as before (`tests/fixtures/chain-v4.json`).
+A band without `dynamic` is a static band. Settings files leave `dynamic` out while it has the default values. That covers schema v1 to v4, EQ section presets, and anything that writes plain filters. A version 4 file renders with the same samples as before (`tests/fixtures/chain-v4.json`).
 
 ## Measured (`tests/unit/dynamic-eq.test.js`, 44.1, 48 and 96 kHz)
 

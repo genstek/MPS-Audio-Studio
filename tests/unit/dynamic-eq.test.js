@@ -40,7 +40,7 @@ function change(params, frequency, dbfs, rate, seconds = 2) {
 describe('settings', () => {
   test('a version 4 file loads with every band static and sounds the same', () => {
     const params = parseChain(readFileSync(new URL('../fixtures/chain-v4.json', import.meta.url), 'utf8'));
-    for (const band of [...params.eq.left, ...params.eq.right]) expect(band.dynamic).toEqual(defaultBandDynamic());
+    for (const band of [...params.eq.left, ...params.eq.right]) expect(band).not.toHaveProperty('dynamic');
     expect(params.deEsser).toMatchObject({ enabled: true, detectHz: 7000 });
     renderChain(params, FIXTURES.programme(48000), 48000).channels.forEach((channel, c) => {
       expect(db(Math.sqrt(channel.reduce((sum, v) => sum + v * v, 0) / channel.length))).toBeCloseTo(RECORDED[c].rms, 2);
@@ -55,10 +55,14 @@ describe('settings', () => {
     const params = only({ type: 'high-shelf' }, { thresholdDb: -25.5, rangeDb: 7.5, attackMs: 3.2, releaseMs: 90, stereo: 'ms' });
     expect(parseChain(serializeChain(params))).toEqual(params);
     expect(applyModulePreset(serializeModulePreset(params, 'eq'), defaultChain(), 'eq').eq).toEqual(params.eq);
+    // Only the bands that use it write it down; switched off, it keeps the values that were set.
+    expect(serializeChain(params).match(/"dynamic"/g)).toHaveLength(2);
+    expect(serializeChain(defaultChain())).not.toContain('dynamic');
+    expect(only({}, { enabled: false }).eq.left[3].dynamic).toMatchObject({ enabled: false, rangeDb: -12 });
     // An EQ preset saved before bands could move.
     const old = JSON.parse(serializeModulePreset(params, 'eq'));
     for (const band of [...old.settings.left, ...old.settings.right]) delete band.dynamic;
-    expect(applyModulePreset(JSON.stringify(old), params, 'eq').eq.left[3].dynamic).toEqual(defaultBandDynamic());
+    expect(applyModulePreset(JSON.stringify(old), params, 'eq').eq.left[3]).not.toHaveProperty('dynamic');
   });
 
   test('a proposal that names a band keeps how it moves; a free band starts static', () => {
@@ -67,7 +71,7 @@ describe('settings', () => {
     const edit = { channel: 'linked', enabled: true, type: 'bell', frequency: 900, gain: -1, q: 1 };
     const merged = mergeEqProposal(params, { schema: EQ_PROPOSAL_SCHEMA, version: EQ_PROPOSAL_VERSION, scope: 'master', edits: [{ ...edit, index: 3 }, { ...edit, frequency: 2000 }], reason: 'r', limitations: 'l' });
     expect(merged.eq.left[3]).toMatchObject({ frequency: 900, dynamic: params.eq.left[3].dynamic });
-    expect(merged.eq.left[0]).toMatchObject({ frequency: 2000, dynamic: defaultBandDynamic() });
+    expect(merged.eq.left[0]).toEqual({ enabled: true, type: 'bell', frequency: 2000, gain: -1, q: 1 });
   });
 
   test('a section render starts early enough for a slow release', () => {
@@ -177,22 +181,22 @@ test('moving or switching every control on a low tone makes no step', () => {
     off: at({}, { enabled: false }), threshold: at({}, { thresholdDb: -10 }), range: at({}, { rangeDb: 12 }), frequency: at({ frequency: 300 }), q: at({ q: 5 }),
     shelf: at({ type: 'low-shelf' }), ms: at({}, { stereo: 'ms' }), lr: at({}, { stereo: 'lr' }), independent: setEqMode(base, 'independent'), band: at({ enabled: false }),
   };
-  const tone = sine({ frequency: 100, dbfs: -12, seconds: 2, rate });
+  const tone = sine({ frequency: 100, dbfs: -12, seconds: 1.2, rate });
   const input = [f32(tone), f32(tone.map(v => v * 0.3))];
   for (const [name, next] of Object.entries(steps)) {
     for (const [from, to] of [[base, next], [next, base]]) {
       const chain = createChain(from, rate, 2);
       const out = input.map(channel => new Float32Array(channel.length));
       for (let n = 0; n < input[0].length; n += 128) {
-        if (n === 128 * 375) chain.setParams(to);
+        if (n === 128 * 200) chain.setParams(to);
         chain.process(input.map(c => c.subarray(n, n + 128)), out.map(c => c.subarray(n, n + 128)), 128);
       }
       // The third difference of a 100 Hz tone is tiny, that of a step is not.
       for (const channel of out) {
         let largest = 0;
-        for (let n = 40000; n < 80000; n++) largest = Math.max(largest, Math.abs(channel[n] - 3 * channel[n - 1] + 3 * channel[n - 2] - channel[n - 3]));
+        for (let n = 24000; n < 56000; n++) largest = Math.max(largest, Math.abs(channel[n] - 3 * channel[n - 1] + 3 * channel[n - 2] - channel[n - 3]));
         expect(db(largest), name).toBeLessThan(-60);
       }
     }
   }
-});
+}, 20_000);

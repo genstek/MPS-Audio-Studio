@@ -162,11 +162,11 @@ export function EqEditor({ params, update, sampleRate, engine, active }) {
   const path = useMemo(() => curvePath(response, scale), [response, scale]);
   const otherPath = useMemo(() => (other ? curvePath(responseOf(other, sampleRate), scale) : null), [other, sampleRate, scale]);
   const band = params.eq[channel][selected];
-  const { dynamic } = band;
+  const dynamic = band.dynamic ?? defaultBandDynamic(); // a band without it is static
   const gains = useDynamicGains(engine, active);
   const lane = channel === 'left' ? 0 : 1;
   const anyDynamic = bands.some(isDynamic);
-  const rangePath = useMemo(() => (anyDynamic ? curvePath(responseOf(bands, sampleRate, bands.map(b => b.dynamic.rangeDb)), scale) : null), [anyDynamic, bands, sampleRate, scale]);
+  const rangePath = useMemo(() => (anyDynamic ? curvePath(responseOf(bands, sampleRate, bands.map(b => b.dynamic?.rangeDb ?? 0)), scale) : null), [anyDynamic, bands, sampleRate, scale]);
   const livePath = anyDynamic && gains ? curvePath(responseOf(bands, sampleRate, gains.map(pair => pair[lane])), scale) : null;
   const editDynamic = (changes, key) => edit(selected, { dynamic: { ...dynamic, ...changes } }, key);
 
@@ -198,7 +198,7 @@ export function EqEditor({ params, update, sampleRate, engine, active }) {
     const free = params.eq[channel].findIndex(b => !b.enabled);
     if (free < 0) return;
     const { frequency, gain } = toPlot(event);
-    edit(free, { enabled: true, type: 'bell', frequency, gain, q: 1, dynamic: defaultBandDynamic() });
+    edit(free, { enabled: true, type: 'bell', frequency, gain, q: 1, dynamic: undefined });
     setSelected(free);
   }
   function keyDown(event, index) {

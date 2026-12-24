@@ -93,7 +93,6 @@ function defaultBands() {
     frequency: Number((30 * (16000 / 30) ** (i / (BANDS_PER_CHANNEL - 1))).toPrecision(4)),
     gain: 0,
     q: 1,
-    dynamic: defaultBandDynamic(),
   }));
 }
 
@@ -132,11 +131,12 @@ function object(value, where) {
 }
 
 // A band without `dynamic` is a static band: earlier files, EQ section presets, and anything that writes
-// a plain filter (graphic bank, proposals).
+// a plain filter (graphic bank, proposals). Settings that are the defaults are left out, so files hold
+// them only for the bands that use them (a stem session has 48 bands for every stem).
 function bandDynamic(input, where) {
-  if (input === undefined) return defaultBandDynamic();
+  if (input === undefined) return {};
   const dynamic = object(input, `${where} dynamic`);
-  return {
+  const clean = {
     enabled: boolean(dynamic.enabled, `${where} dynamic enabled`),
     thresholdDb: number(dynamic.thresholdDb, BOUNDS.threshold, `${where} dynamic threshold`),
     rangeDb: number(dynamic.rangeDb, BOUNDS.dynamicRange, `${where} dynamic range`),
@@ -144,6 +144,8 @@ function bandDynamic(input, where) {
     releaseMs: number(dynamic.releaseMs, BOUNDS.dynamicRelease, `${where} dynamic release`),
     stereo: oneOf(dynamic.stereo, DYNAMIC_STEREO, `${where} dynamic stereo`),
   };
+  const defaults = defaultBandDynamic();
+  return Object.keys(defaults).every(key => clean[key] === defaults[key]) ? {} : { dynamic: clean };
 }
 
 function bands(list, where) {
@@ -157,7 +159,7 @@ function bands(list, where) {
       frequency: number(band.frequency, BOUNDS.frequency, `${at} frequency`),
       gain: number(band.gain, BOUNDS.gain, `${at} gain`),
       q: number(band.q, BOUNDS.q, `${at} Q`),
-      dynamic: bandDynamic(band.dynamic, at),
+      ...bandDynamic(band.dynamic, at),
     };
   });
 }
@@ -276,6 +278,6 @@ export function editBand(params, channel, index, changes) {
 // Switching to Link copies the left channel's bands to the right channel.
 export function setEqMode(params, mode) {
   const eq = { ...params.eq, mode };
-  if (mode === 'link') eq.right = eq.left.map(band => ({ ...band, dynamic: { ...band.dynamic } }));
+  if (mode === 'link') eq.right = eq.left.map(band => ({ ...band }));
   return validateChain({ ...params, eq });
 }
