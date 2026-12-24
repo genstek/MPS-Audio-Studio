@@ -28,7 +28,8 @@ export function LiveMeters({ engine, which, active }) {
       bin.current = 0;
       setHistory(past => [...past, largest].slice(-BINS));
     });
-    return () => { stop?.(); clearTimeout(timer); bin.current = 0; };
+    // A removed or replaced track takes its readings with it: no further report may come to clear them.
+    return () => { stop?.(); clearTimeout(timer); bin.current = 0; setReading(EMPTY); setHistory([]); };
   }, [engine, which, active]);
   const largest = history.reduce((max, value) => Math.max(max, value), 0);
   const bars = history.map((value, i) => ({ x: BINS - history.length + i, height: Math.min(RANGE_DB, value) })).filter(bar => bar.height > 0.05);
