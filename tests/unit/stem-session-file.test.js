@@ -33,3 +33,11 @@ test('newer, foreign, broken and out-of-range files are refused with a reason', 
   expect(refuse({ ...good, stems: [{ ...good.stems[0], sha256: 'x' }] })).toBe('Stem 1 has no valid checksum.');
   expect(refuse({ ...good, master: { ...good.master, order: ['limiter'] } })).toMatch(/^The session's settings are invalid: /);
 });
+
+test('LAS-254: identical WAVs stay distinct and recall is one-to-one', () => {
+  const saved = [0, 1, 2].map(i => ({ name: 'vox.wav', sha256: sha('d'), offset: i, gainDb: 0, pan: 0, mute: false, solo: false, chainLabel: 'bypass', chain: bypassChain() }));
+  const loaded = [{ id: 1, sha256: sha('d') }, { id: 2, sha256: sha('d') }];
+  const { matched, missing } = matchStems(saved, loaded);
+  expect(matched.map(m => [m.loadedId, m.saved.offset])).toEqual([[1, 0], [2, 1]]);
+  expect(missing).toEqual(['vox.wav']);
+});

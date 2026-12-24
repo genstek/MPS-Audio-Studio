@@ -159,6 +159,15 @@ async function renderStems(list, master, bitDepth) {
       integratedLufs: measureLoudness(channels, mix.sampleRate).integratedLufs,
     };
   };
-  const files = [describe('stem-master.wav', mix.combined), ...mix.strips.map(strip => describe(`${strip.name.replace(/\.wav$/i, '')}-stem.wav`, strip.channels, strip.stereo))];
+  // Repeated stem names get a strip number so no output overwrites another (LAS-254); the master name is reserved.
+  const used = new Set(['stem-master.wav']);
+  const uniqueName = (base, index) => {
+    let name = `${base}-stem.wav`;
+    if (used.has(name.toLowerCase())) name = `${base}-stem-${String(index + 1).padStart(2, '0')}.wav`;
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base}-stem-${String(index + 1).padStart(2, '0')}-${n}.wav`;
+    used.add(name.toLowerCase());
+    return name;
+  };
+  const files = [describe('stem-master.wav', mix.combined), ...mix.strips.map((strip, i) => describe(uniqueName(strip.name.replace(/\.wav$/i, ''), i), strip.channels, strip.stereo))];
   self.postMessage({ type: 'done', report: { channelStability: scanExport(files[0].bytes), files: files.map(({ bytes, ...rest }) => ({ ...rest, bytes: bytes.byteLength })), silent: mix.silent, converted, latencyCompensatedSamples: mix.latency }, bytes: files.map(f => f.bytes) }, files.map(f => f.bytes));
 }

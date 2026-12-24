@@ -84,7 +84,7 @@ test('LAS-128: Stems dialog — width is off by default, switches on per stem, r
     { name: 'pad.wav', mimeType: 'audio/wav', buffer: makeWav({ seconds: 1, channels: 2, sampleRate: RATE, frequency: 440, dbfs: -12 }) },
     { name: 'bass.wav', mimeType: 'audio/wav', buffer: makeWav({ seconds: 1, channels: 1, sampleRate: RATE, frequency: 55, dbfs: -12 }) },
   ]);
-  await expect(dialog.getByRole('status')).toHaveText('2 stems · 0:01.0');
+  await expect(dialog.getByRole('status')).toHaveText('2 of 24 stems · 0:01.0');
   const pad = dialog.getByRole('listitem', { name: 'Stem pad.wav' });
   const bass = dialog.getByRole('listitem', { name: 'Stem bass.wav' });
   await expect(pad.getByRole('button', { name: 'Width on for pad.wav' })).toHaveAttribute('aria-pressed', 'false');
