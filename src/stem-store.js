@@ -46,6 +46,7 @@ export function createStemStore({ setTimer = setInterval, clearTimer = clearInte
     getStems: () => state.stems,
     getPlaying: () => state.playing,
     getLive: () => live,
+    session, // for the automation recorder, which needs the audio clock between two polls
     refresh,
     // Calls one method of the session (setGain, setPan, setMute, setSolo, setOffset, remove, pause,
     // stop, seek) and publishes the result. Returns false when no session exists.

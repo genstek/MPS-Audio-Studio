@@ -32,4 +32,20 @@ Project and stem-session files store the lanes and a `trackId` per strip. Both f
 - `tests/unit/stem-automation-session.test.js`: which parameter events play, pause, the natural end and an edit schedule.
 - `tests/e2e/stem-automation.spec.js`: live against offline at the three rates from the start and from the middle of a ramp, and through seek, pause/resume, an edit while playing and switching a lane off. Largest accepted difference 2·10⁻⁵ of full scale.
 - These are signal checks in Chromium on Linux. They say nothing about how a move sounds. Safari/WebKit, Intel and Apple Silicon Macs: **not run**.
-- There is no editor yet (LAS-257). Automation arrives through a project or session file; the strip shows which lanes it has.
+
+## Editor (LAS-257)
+
+Stems dialog, **Automation**, below the strips. It edits the lane of one stem and one parameter; `src/AutomationEditor.jsx` draws, `src/automation-edit.js` holds the edits as pure functions.
+
+| Mode | What it does |
+| --- | --- |
+| Manual | The slider decides. Points are kept, not played (this is the bypass). |
+| Read | Points play. Drag a point to move it; drag the background to select a time range; double-click to add a point. |
+| Draw | The drawn stroke replaces the lane where it was drawn. |
+| Write | Armed. While the stems play, moving the **Record** control writes its move. |
+
+- **Exact values:** time in ms steps, value in %, and linear or hold for the way to the next point. Everything the pointer does also works from the keyboard or the fields.
+- **Range:** copy, paste, clear and Write act inside the selected range. An edit puts a point on each edge with the value the lane had there, so nothing outside changes (tested for ramps, holds and empty lanes).
+- **Recording:** while the control moves, it replaces the lane in the sound at once (`session.touch`), but nothing is stored until it is let go. Times come from the session position on the audio clock. A still hand is recorded as a flat line, and points that a straight line already describes to within 1 % are left out. Seeking, stopping, leaving the armed range or switching stem ends the take.
+- **Undo:** one step per finished edit or take, separate for every stem and lane and separate from the mixer's Undo. Ctrl/Cmd+Z inside the editor uses it. Switching modes is not a step. The history is not saved.
+- **Limits:** only one lane is shown at a time. Up to 300 point handles are drawn; zoom in for more. Recording was tested with synthetic pointer and key input in Chromium, not with a person on a Mac.

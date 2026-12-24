@@ -10,6 +10,8 @@ import { startRender } from './render-client.js';
 import { MAX_AUDIO_FILE_LABEL } from './file-limits.js';
 import { MasterLevel } from './MasterLevel.jsx';
 import { MAX_STEMS } from './stem-session.js';
+import { AutomationEditor } from './AutomationEditor.jsx';
+import { createEditHistory } from './automation-edit.js';
 import { describeAutomation } from './dsp/stem-automation.js';
 import { applyStrip, matchStems, parseStemSession, serializeStemSession } from './stem-session-file.js';
 
@@ -62,6 +64,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
   const [bitDepth, setBitDepth] = useState(24);
   const [render, setRender] = useState(null); // { report, urls } or { running, stage }
   const renderJob = useRef(null);
+  const [automationHistory] = useState(createEditHistory);
 
   const refresh = store.refresh;
 
@@ -290,7 +293,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
                       <button type="button" disabled={!stem.widthApplies} onClick={() => act('setWidth', stem.id, { enabled: false, width: 1, crossoverHz: 150 })} aria-label={`Reset width of ${stem.name}`}>Reset width</button>
                       {!stem.widthApplies && <span className="fine-print">Mono stem: no side signal, so width has no effect.</span>}
                     </span>
-                    {describeAutomation(stem.automation) && <span className="fine-print">Automation: {describeAutomation(stem.automation)}. While on, it replaces the slider value.</span>}
+                    {describeAutomation(stem.automation) && <span className="fine-print">Automation: {describeAutomation(stem.automation)}. While on, it replaces the slider value. Edit it under Automation below the strips.</span>}
                     <label>Offset (ms)<input type="number" min="0" max="600000" step="1" value={Math.round(stem.offset * 1000 * 1000) / 1000} onChange={e => act('setOffset', stem.id, Math.max(0, Number(e.target.value) / 1000))} /></label>
                     <span className="stem-toggles">
                       <button type="button" aria-pressed={stem.mute} onClick={() => act('setMute', stem.id, !stem.mute)}>Mute</button>
@@ -308,6 +311,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
                 );
               })}
             </ul>
+            <AutomationEditor stems={stems} store={store} history={automationHistory} live={live} duration={state.duration} playing={state.playing} />
             <section className="stems-output" aria-labelledby="stems-output-title">
               <h3 id="stems-output-title">Session and render</h3>
               <div className="proposal-buttons">
