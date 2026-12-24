@@ -143,7 +143,7 @@ test('LAS-69: Save, Save again, Save As, reopen after a restart with relink: set
   await page.getByRole('button', { name: 'Stems…' }).click();
   const stems = page.getByRole('dialog', { name: 'Stem session' });
   await stems.getByLabel('Add stem WAVs').setInputFiles({ name: 'bass.wav', mimeType: 'audio/wav', buffer: STEM });
-  await expect(stems.getByRole('status')).toHaveText(/^1 stem/);
+  await expect(stems.getByRole('status')).toHaveText(/^1 of 24 stems/);
   await stems.getByRole('slider', { name: 'Gain (dB)' }).fill('-6');
   await stems.getByRole('button', { name: 'Mute' }).click();
   await stems.getByRole('button', { name: 'Close stems' }).click();
@@ -240,7 +240,7 @@ test('LAS-69: the same WAV on two stems is relinked as two strips; replacing the
     { name: 'bass.wav', mimeType: 'audio/wav', buffer: STEM },
     { name: 'bass.wav', mimeType: 'audio/wav', buffer: STEM },
   ]);
-  await expect(stems.getByRole('status')).toHaveText(/^2 stems/);
+  await expect(stems.getByRole('status')).toHaveText(/^2 of 24 stems/);
   await stems.getByRole('slider', { name: 'Gain (dB)' }).nth(0).fill('-3');
   await stems.getByRole('slider', { name: 'Gain (dB)' }).nth(1).fill('-9');
   await stems.getByRole('button', { name: 'Close stems' }).click();

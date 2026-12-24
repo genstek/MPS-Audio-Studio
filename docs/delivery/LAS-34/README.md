@@ -8,7 +8,7 @@ Developer status: **READY_FOR_QA** · Gennady manual QA: **NOT_RUN** · Jira syn
 
 ## What the user gets
 **Stems…** (mixer heading) opens the *Stem session*:
-- **Add stem WAVs:** several at once, up to 16; each is decoded on this device and the files are never changed.
+- **Add stem WAVs:** several at once, up to 24 mono or stereo files (LAS-254; one limit, overflow is skipped before reading); each is decoded on this device and the files are never changed.
 - **One strip per stem:**
   - its name and the file's own rate, channels and length;
   - **Gain** (−24…+12 dB), **Pan** (left…right), **Offset (ms)** (whole samples), **Mute**, **Solo**, **Remove**;

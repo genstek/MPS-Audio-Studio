@@ -391,7 +391,7 @@ async function addStems(page, seconds = 2) {
   const stems = page.getByRole('dialog', { name: 'Stem session' });
   const wav = makeWav({ seconds, channels: 2 });
   await stems.getByLabel('Add stem WAVs').setInputFiles([{ name: 'Kick.wav', mimeType: 'audio/wav', buffer: wav }, { name: 'Bass.wav', mimeType: 'audio/wav', buffer: wav }]);
-  await expect(stems.getByRole('status')).toHaveText(/^2 stem/);
+  await expect(stems.getByRole('status')).toHaveText(/^2 of 24 stems/);
   return stems;
 }
 test('LAS-45 Stage 2: real stems are live strips; empty positions stay inert PLANNED outlines', async ({ page }) => {

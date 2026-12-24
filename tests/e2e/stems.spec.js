@@ -166,7 +166,7 @@ test('LAS-34: the stem session loads, explains, plays, seeks and mixes; single-t
     { name: 'bass.wav', mimeType: 'audio/wav', buffer: makeWav({ seconds: 8, channels: 1, sampleRate: 48000, frequency: 55, dbfs: -12 }) },
     { name: 'vocal.wav', mimeType: 'audio/wav', buffer: makeWav({ seconds: 5, channels: 1, sampleRate: 44100, frequency: 880, dbfs: -18 }) },
   ]);
-  await expect(dialog.getByRole('status')).toHaveText('3 stems · 0:08.0');
+  await expect(dialog.getByRole('status')).toHaveText('3 of 24 stems · 0:08.0');
   const notes = dialog.getByRole('list', { name: 'Alignment notes' });
   await expect(notes).toContainText('bass.wav is 48,000 Hz; it plays resampled to 44,100 Hz by the browser.');
   await expect(notes).toContainText('The stems end at different times (5.00–8.00 s); the session lasts until the last one ends');
@@ -227,5 +227,5 @@ test('LAS-34: the stem session loads, explains, plays, seeks and mixes; single-t
   await expect.poll(() => audioSources(page)).toMatchObject({ playing: 2 });
   await expect(transport.getByRole('status')).toHaveText('Stopped');
   await dialog.getByRole('listitem', { name: 'Stem vocal.wav' }).getByRole('button', { name: 'Remove vocal.wav' }).click();
-  await expect(dialog.getByRole('status')).toHaveText('2 stems · 0:08.0');
+  await expect(dialog.getByRole('status')).toHaveText('2 of 24 stems · 0:08.0');
 });

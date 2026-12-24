@@ -61,7 +61,7 @@ test('LAS-71: stems and local references use the same 250 MiB limit', async ({ p
   await page.goto('/');
   await page.getByRole('button', { name: 'Stems…' }).click();
   const stems = page.getByRole('dialog', { name: 'Stem session' });
-  await expect(stems.getByText('Each stem WAV up to 250 MiB.', { exact: false })).toBeVisible();
+  await expect(stems.getByText('Up to 24 mono or stereo stems; each WAV up to 250 MiB.', { exact: false })).toBeVisible();
   await stems.getByLabel('Add stem WAVs').setInputFiles(over);
   await expect(stems.getByRole('alert')).toContainText('stem-plus-one.wav: This file is 250.0 MiB. WAV files can be at most 250 MiB (262,144,000 bytes)');
   await expect(stems.getByText('No stems yet.')).toBeVisible();

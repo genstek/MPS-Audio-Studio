@@ -12,7 +12,8 @@ import { DEFAULT_WIDTH, deltaGains, LR2_Q, validateStemWidth } from './dsp/stem-
 
 export const START_LEAD_SECONDS = 0.05; // time for every source to be scheduled before the shared start
 export const GATE_RAMP_SECONDS = 0.01;
-export const MAX_STEMS = 16;
+// One limit for every path (import, relink, recall): 24 mono or stereo stems (LAS-254; was 16).
+export const MAX_STEMS = 24;
 
 export class StemError extends Error {}
 
@@ -138,6 +139,7 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
       updateGates();
       return stem.id;
     },
+    capacity: () => ({ count: stems.length, max: MAX_STEMS, free: MAX_STEMS - stems.length }),
     remove(id) {
       const index = stems.findIndex(stem => stem.id === id);
       if (index < 0) return;

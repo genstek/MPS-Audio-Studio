@@ -9,6 +9,7 @@ import { parsePresetFile } from './presets.js';
 import { startRender } from './render-client.js';
 import { MAX_AUDIO_FILE_LABEL } from './file-limits.js';
 import { MasterLevel } from './MasterLevel.jsx';
+import { MAX_STEMS } from './stem-session.js';
 import { matchStems, parseStemSession, serializeStemSession } from './stem-session-file.js';
 
 const download = downloadBlob;
@@ -87,7 +88,10 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
       setError(failure.message);
       return;
     }
-    for (const file of files) {
+    // Files beyond the free capacity are skipped before any is read; accepted ones stay (LAS-254).
+    const free = engine.current.stemSession().capacity().free;
+    const skipped = files.slice(free);
+    for (const file of files.slice(0, free)) {
       setBusy(`Loading ${file.name}…`);
       try {
         await engine.current.addStem(file);
@@ -95,6 +99,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
         setError(`${file.name}: ${failure.message}`);
       }
     }
+    if (skipped.length) setError(`Capacity reached (${engine.current.stemSession().capacity().max} stems): skipped ${skipped.length} file${skipped.length > 1 ? 's' : ''} without reading ${skipped.length > 1 ? 'them' : 'it'}: ${skipped.map(f => f.name).join(', ')}. Remove a stem to add more.`);
     setBusy('');
     refresh();
   }
@@ -218,12 +223,12 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
           <button className="dialog-close" onClick={() => dialog.current.close()} aria-label="Close stems">×</button>
         </div>
         <p className="fine-print">Original stems play together through the master chain, each on its own strip. Stems start together at their first sample; an offset delays one by whole samples. Files stay on this device and are never changed.</p>
-        <p className="account-status" role="status">{busy || (stems.length ? `${stems.length} stem${stems.length > 1 ? 's' : ''} · ${clock(state.duration)}` : 'No stems yet.')}</p>
+        <p className="account-status" role="status">{busy || (stems.length ? `${stems.length} of ${MAX_STEMS} stems · ${clock(state.duration)}` : 'No stems yet.')}</p>
         {message && <p className="fine-print" aria-live="polite">{message}</p>}
         {error && <p className="account-error" role="alert">{error}</p>}
         <label className="file-picker small">Add stem WAVs<input type="file" accept=".wav,audio/wav" multiple aria-label="Add stem WAVs" onChange={add} /></label>
-        <p className="fine-print">Each stem WAV up to {MAX_AUDIO_FILE_LABEL}. Every stem is decoded into memory, so several long stems need much more memory than one file.</p>
-        {notes.length > 0 && <ul className="comparison-conditions" aria-label="Alignment notes">{notes.map(note => <li key={note}>{note}</li>)}</ul>}
+        <p className="fine-print">Up to {MAX_STEMS} mono or stereo stems; each WAV up to {MAX_AUDIO_FILE_LABEL}. Every stem is decoded into memory, so several long stems need much more memory than one file.</p>
+        {notes.length > 0 && <ul className="comparison-conditions" aria-label="Alignment notes">{notes.map((note, i) => <li key={`${i}-${note}`}>{note}</li>)}</ul>}
         {isOpen && stems.length > 0 && (
           <>
             <section className="stems-transport" aria-label="Stem transport">
@@ -305,7 +310,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
               {render?.report && (() => {
                 // Warnings quote values measured on the rendered stem files (not estimates).
                 const warnings = render.report.files.flatMap(f => (f.stereo ? stereoWarnings(f.name, f.stereo, f.stereo.low, f.stereo.crossoverHz) : []));
-                return warnings.length ? <ul className="fine-print" aria-label="Stereo measurements to check">{warnings.map(w => <li key={w}>{w}</li>)}</ul> : null;
+                return warnings.length ? <ul className="fine-print" aria-label="Stereo measurements to check">{warnings.map((w, i) => <li key={`${i}-${w}`}>{w}</li>)}</ul> : null;
               })()}
               {render?.report && (
                 <div className="table-scroll" role="region" aria-label="Rendered files" tabIndex={0}>

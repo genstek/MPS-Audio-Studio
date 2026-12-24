@@ -44,10 +44,14 @@ export function parseStemSession(text) {
 
 // Pairs saved stems with loaded ones by checksum: { matched: [{ loadedId, saved }], missing: [names] }.
 export function matchStems(saved, loaded) {
+  // One-to-one (LAS-254): identical WAVs loaded twice are separate strips, and each saved entry
+  // claims the first unclaimed loaded stem with its checksum, in order.
   const matched = [];
   const missing = [];
+  const claimed = new Set();
   for (const entry of saved) {
-    const stem = loaded.find(l => l.sha256 === entry.sha256);
+    const stem = loaded.find(l => l.sha256 === entry.sha256 && !claimed.has(l.id));
+    if (stem) claimed.add(stem.id);
     if (stem) matched.push({ loadedId: stem.id, saved: entry });
     else missing.push(entry.name);
   }

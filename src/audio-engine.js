@@ -359,6 +359,8 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
     // read from its header so the alignment policy can be explained.
     async addStem(file) {
       if (!stemSession) throw new Error('Open the stem session first.');
+      // Capacity is checked before anything is read, hashed, decoded or connected (LAS-254).
+      if (stemSession.capacity().free <= 0) throw new Error(`A session holds up to ${stemSession.capacity().max} stems; remove one to add another.`);
       if (!/\.wav$/i.test(file.name)) throw new Error('Choose a WAV file.');
       const tooLarge = audioFileSizeProblem(file.size);
       if (tooLarge) throw new Error(tooLarge);
