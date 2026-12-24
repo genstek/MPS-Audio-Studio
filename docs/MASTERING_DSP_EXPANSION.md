@@ -23,7 +23,7 @@ Verified by reading source and running `npm ci`, `npm run lint`, `npm run test:u
 
 Not present: dynamic EQ, analog tone EQ, de-esser, compressor modes/sidechain filter, tape/saturation, bass enhancement, multiband, stereo width/M-S processor, real-time GR *history* or live LUFS meters (only offline analysis values), timeline/sequencing/batch export/metadata, skin system.
 
-Documentation drift to correct (separate small PR): `docs/SCRUM-6_AUDIT.md` still says EQ/dynamics/export/persistence are "not implemented in the modern app", and `docs/DSP_SPEC.md` mentions a 10-band graphic EQ; both are stale versus the code above.
+Documentation drift, corrected: `docs/SCRUM-6_AUDIT.md` is marked as a historical record, and `docs/DSP_SPEC.md` describes the 24-band EQ and its Graphic view.
 
 ## 2. Gate 0 — stability audit before new DSP
 
@@ -86,7 +86,7 @@ Each row is intended to be its own issue and PR. Nothing below is created yet (s
 | 0 | This document | — | now |
 | 1 | Shared DSP fixture harness: synthetic copyright-free signals (sines, sweeps, noise with fixed seed, impulses, clipped/NaN buffers) at 44.1/48/96 kHz; helper assertions (magnitude response, gain-reduction, null test, finite output) | 0 | **Done**: the LAS-29 harness (`tests/fixtures`, `tests/harness`, `npm run dsp:regression`) now covers 96 kHz too. New modules add their own assertions |
 | 2 | Gate-0 gaps: Undo/Redo independence test, load/unload/seek/param-change soak | 1 | P0 |
-| 3 | Docs drift fix (`SCRUM-6_AUDIT.md`, `DSP_SPEC.md`) | 0 | P0 docs |
+| 3 | Docs drift fix (`SCRUM-6_AUDIT.md`, `DSP_SPEC.md`) | 0 | **Done** |
 | 4 | **Monitoring bus**: live GR history, momentary/short-term LUFS, TP, correlation | 1 | **Done** (item 5): `src/dsp/live-meters.js` in the chain worklet, shown in the compressor and limiter editors; compared with the offline analysis in `tests/unit/live-meters.test.js`. No audio change |
 | 5 | Compressor sidechain HP + modes | 1, 4 | P1 (item 4) |
 | 6 | De-esser | 1, 4 | P1 (item 3) |
