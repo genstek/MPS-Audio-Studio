@@ -36,7 +36,7 @@ Issue #56, item 9. Date: 2026-12-24. A study only: no code, no plugin was loaded
 
 | Rule | With a plugin |
 |---|---|
-| Preview equals export | Not guaranteed. A plugin may contain random or free-running parts. So: render once, listen to that render, export the same samples |
+| Preview equals export | Not guaranteed. A plugin may contain random or free-running parts. So: render once per sample rate, keep that render, and let the limiter process the same samples in preview and export. When the export has another rate than the preview, the plugin runs again and strict equality is lost; the studio must say so |
 | Latency compensated | The plugin reports it, the host must cut it. Must be measured with an impulse, not trusted |
 | Projects open everywhere | The web studio cannot run the plugin. The project must keep the plugin's identity, version and state, and say clearly that it is missing |
 | True-peak ceiling holds | Only if our limiter runs after the plugin |
@@ -50,7 +50,7 @@ studio in WKWebView ──PCM──▶ Swift host ──AVAudioEngine, offline�
         └──────────── processed PCM + reported latency + state ─────────────┘
 ```
 
-- Behind a build flag, not visible in the released app. One slot before the limiter; the result is a "frozen" render that both preview and export use.
+- Behind a build flag, not visible in the released app. One slot before the limiter. Its output is kept as a "frozen" render that belongs to one source, one set of the settings before it, one plugin state and one sample rate; a change of any of them makes it old. The spike keeps preview and export at the source's rate; an export at another rate needs its own render.
 - Audio goes over the app's own loopback server or a WebKit message handler. The server is read-only by ADR-004, so a write route needs its own token check and an update of the ADR.
 - The plugin's window is a separate native window; it cannot be part of the web page.
 
