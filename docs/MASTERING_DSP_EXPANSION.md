@@ -92,7 +92,7 @@ Each row is intended to be its own issue and PR. Nothing below is created yet (s
 | 6 | De-esser | 1, 4 | **Done** (item 3): chain schema v4, described and measured in [DE_ESSER.md](audio-engineering/DE_ESSER.md). `listen` is not a setting but a switch of the live node, so no file or export can carry it |
 | 7 | Dynamic EQ | 1, 4, 6 detector reuse | P1 (item 1) |
 | 8 | Tone EQ | 1 | P1 (item 2) |
-| 9 | Skin separation (tokens + skin switch, no DSP) | independent; before more UI-heavy slices | **Done**: registry and stored choice in `src/processor-skins.js`, CSS tokens in `src/processor-design.css`, see §9 |
+| 9 | Skin separation (tokens + skin switch, no DSP) | independent; before more UI-heavy slices | UI |
 | 10 | Saturation | 1, 5 | P2 (item 6) |
 | 11 | Bass enhancement / multiband (ADR first) | 1, 10 | P2 (item 7) |
 | 12 | Timeline / sequencing / batch export / metadata / export verification | 2 | P3 (item 8) |
