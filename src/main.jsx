@@ -332,7 +332,7 @@ function App() {
             <MasterLevel value={masterDb} onChange={changeMaster} disabled={!playable} vertical={layout === 'b' || layout === 'c' || layout === 'd'}
               reason={busy ? 'Available when the audio has loaded.' : 'Import a WAV or add stems to use the master level.'} />
           </div>
-          <ExportDialog file={currentFile} params={chain.params} />
+          <ExportDialog file={currentFile} params={chain.params} stems={stems} />
         </section>
       </div>
 
