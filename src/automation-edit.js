@@ -90,7 +90,7 @@ export function thin(samples, tolerance) {
   return samples.filter((_, i) => keep.has(i));
 }
 
-export const TOLERANCE = Object.freeze({ pan: 0.01, width: 0.01, send: 0.01 }); // 1 %
+export const TOLERANCE = Object.freeze({ pan: 0.01, width: 0.01, send: 0.01, depth: 0.01 }); // 1 %
 
 // Adds a sample to a stroke drawn in either direction: going back over a time replaces what was there.
 export function extendStroke(stroke, sample) {
@@ -170,6 +170,27 @@ export function createEditHistory(limit = 100) {
       return target;
     },
   };
+}
+
+// What one undo step of a lane holds.
+export const laneState = (automation, lane) => (lane === 'pan' ? { points: automation.pan.points, autoPan: automation.autoPan } : { points: automation[lane].points });
+
+// Writes one lane of a stem: { points, enabled, autoPan }, each optional. Throws and changes nothing
+// when the session refuses it.
+export function writeLane(store, stem, lane, { autoPan, ...patch }) {
+  store.act('setAutomation', stem.id, { [lane]: { ...stem.automation[lane], ...patch }, ...(autoPan === undefined ? {} : { autoPan }) });
+}
+
+// One finished edit, one undo step. A lane that had no points yet also starts playing. Returns the
+// step ({ before, after }), or null when nothing changed.
+export function editLane(store, history, stem, lane, points, more = {}) {
+  const before = laneState(stem.automation, lane);
+  if (JSON.stringify({ ...before, points, ...more }) === JSON.stringify(before)) return null;
+  const starts = !before.points.length && points.length > 0;
+  writeLane(store, stem, lane, { points, enabled: stem.automation[lane].enabled || starts, ...more });
+  const after = laneState(store.getStems().find(s => s.id === stem.id).automation, lane);
+  history.record(`${stem.trackId}:${lane}`, before, after);
+  return { before, after };
 }
 
 export const tooMany = points => points.length > MAX_POINTS;

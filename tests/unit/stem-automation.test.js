@@ -20,7 +20,7 @@ describe('schema', () => {
   test('files without automation load as off and empty; curve defaults to linear; the copy is clean', () => {
     expect(validateAutomation(undefined)).toEqual(defaultAutomation());
     const input = { pan: { enabled: true, points: [{ time: 1, value: 0.5, extra: 1 }] } };
-    expect(validateAutomation(input)).toEqual({ pan: { enabled: true, points: [{ time: 1, value: 0.5, curve: 'linear' }] }, width: { enabled: false, points: [] }, send: { enabled: false, points: [] }, autoPan: null });
+    expect(validateAutomation(input)).toEqual({ pan: { enabled: true, points: [{ time: 1, value: 0.5, curve: 'linear' }] }, width: { enabled: false, points: [] }, send: { enabled: false, points: [] }, depth: { enabled: false, points: [] }, autoPan: null });
     expect(input.pan.points[0].extra).toBe(1);
   });
 
@@ -180,7 +180,7 @@ describe('files', () => {
   test('the largest possible project stays within the file limit', () => {
     const full = { enabled: true, points: Array.from({ length: MAX_POINTS }, (_, i) => ({ time: 1000 + i * 0.123456789, value: -0.123456789012345, curve: 'linear' })) };
     const positive = { ...full, points: full.points.map(p => ({ ...p, value: 0.123456789012345 })) };
-    const one = { ...strip, size: 1, chain: strip.params, automation: { pan: full, width: { ...full, points: full.points.map(p => ({ ...p, value: 1.123456789012345 })) }, send: positive } };
+    const one = { ...strip, size: 1, chain: strip.params, automation: { pan: full, width: { ...full, points: full.points.map(p => ({ ...p, value: 1.123456789012345 })) }, send: positive, depth: positive } };
     const text = serializeProject({ schema: 'mps-project', version: 1, project: { id: 'p', name: 'P' }, media: { stems: Array.from({ length: 24 }, () => one) }, chain: defaultChain() });
     expect(text.length).toBeLessThan(32 * 1024 * 1024);
   });
@@ -196,7 +196,7 @@ describe('files', () => {
     const calls = [];
     const session = new Proxy({}, { get: (_, name) => (...args) => { calls.push([name, ...args]); } });
     await applyStrip(session, 7, { ...strip, chain: strip.params, automation });
-    expect(calls.map(c => c[0]).sort()).toEqual(['setAutomation', 'setChain', 'setDelay', 'setGain', 'setMute', 'setOffset', 'setPan', 'setSolo', 'setTrackId', 'setWidth']);
+    expect(calls.map(c => c[0]).sort()).toEqual(['setAutomation', 'setChain', 'setDelay', 'setDepth', 'setGain', 'setMute', 'setOffset', 'setPan', 'setSolo', 'setTrackId', 'setWidth']);
     expect(calls.find(c => c[0] === 'setAutomation')).toEqual(['setAutomation', 7, automation]);
     calls.length = 0;
     await applyStrip(session, 7, { ...strip, trackId: null });

@@ -4,7 +4,7 @@ Path unchanged: `source → own chain → trim → WIDTH → pan → gate → me
 
 ## Data
 
-Each stem holds `automation: { pan, width, send }` (`send` feeds the [stem delay](STEM_DELAY.md)); a lane is `{ enabled, points: [{ time, value, curve }] }`.
+Each stem holds `automation: { pan, width, send, depth }` (`send` feeds the [stem delay](STEM_DELAY.md), `depth` the [stage depth](STEM_STAGE.md)); a lane is `{ enabled, points: [{ time, value, curve }] }`.
 
 - `time` is **session time in seconds**, not time inside the stem. Moving a stem's offset does not move its automation, and a sample-rate conversion cannot shift it.
 - `value`: pan −1…+1, width 0…2 (1 = unchanged). `curve`: `linear` or `hold`, up to the next point.

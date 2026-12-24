@@ -1,5 +1,5 @@
-// Per-stem Pan, Width and delay-send automation (LAS-256, LAS-259): one lane per parameter, each an ordered list of
-// points in PROJECT seconds (0 = the start of the stem session, whatever the stem's own offset is).
+// Per-stem automation of Pan, Width (LAS-256), delay send (LAS-259) and depth (LAS-260): one lane per
+// parameter, each an ordered list of points in PROJECT seconds (0 = the start of the stem session, whatever the stem's own offset is).
 //   automation: { pan: { enabled, points: [{ time, value, curve }] }, width: { … } }
 //   curve       how the value moves from this point to the next one: 'linear' or 'hold'
 //   enabled     read on/off. Off, or without points, the stem's static setting is used instead; a
@@ -23,11 +23,12 @@ export const LANES = Object.freeze({
   pan: Object.freeze({ label: 'Pan', min: -1, max: 1, neutral: 0 }),
   width: Object.freeze({ label: 'Width', min: WIDTH_LIMITS.width[0], max: WIDTH_LIMITS.width[1], neutral: 1 }),
   send: Object.freeze({ label: 'Delay send', min: 0, max: 1, neutral: 1 }), // LAS-259
+  depth: Object.freeze({ label: 'Depth', min: 0, max: 1, neutral: 0 }), // LAS-260
 });
 
 const finite = v => typeof v === 'number' && Number.isFinite(v);
 const emptyLane = () => ({ enabled: false, points: [] });
-export const defaultAutomation = () => ({ pan: emptyLane(), width: emptyLane(), send: emptyLane(), autoPan: null });
+export const defaultAutomation = () => ({ pan: emptyLane(), width: emptyLane(), send: emptyLane(), depth: emptyLane(), autoPan: null });
 
 // Auto Pan (LAS-258): a repeated smooth move over one time range, from its own few numbers.
 //   from, period, cycles   seconds, seconds per right–left cycle, how many (halves allowed)
@@ -115,7 +116,16 @@ function validateLane(name, input) {
 // saved before automation existed) are off and empty.
 export function validateAutomation(input) {
   if (input !== undefined && input !== null && (typeof input !== 'object' || Array.isArray(input))) throw new StemAutomationError('The automation is not valid.');
-  return { pan: validateLane('pan', input?.pan), width: validateLane('width', input?.width), send: validateLane('send', input?.send), autoPan: validateAutoPan(input?.autoPan) };
+  return { pan: validateLane('pan', input?.pan), width: validateLane('width', input?.width), send: validateLane('send', input?.send), depth: validateLane('depth', input?.depth), autoPan: validateAutoPan(input?.autoPan) };
+}
+
+// The static setting a lane replaces while it plays, from a stem of the session.
+export const laneSetting = (stem, lane) => ({ pan: stem.pan, width: stem.width.width, send: stem.delay.send, depth: stem.depth.amount })[lane];
+export const laneAutomated = (automation, lane) => (lane === 'pan' ? panAutomated(automation) : laneActive(automation?.[lane]));
+// What a stem's lane is at a session time: the automation while it plays, else the setting.
+export function heardValue(stem, lane, time) {
+  const breakpoints = lane === 'pan' ? panBreakpoints(stem.automation, stem.pan) : laneBreakpoints(stem.automation[lane]);
+  return breakpoints ? valueAt(breakpoints, time) : laneSetting(stem, lane);
 }
 
 export const laneActive = lane => Boolean(lane?.enabled && lane.points.length);

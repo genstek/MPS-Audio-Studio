@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AUTO_PAN_LIMITS, autoPanEnd, DEFAULT_AUTO_PAN, LANES, panBreakpoints, STEP_SECONDS, valueAt } from './dsp/stem-automation.js';
+import { AUTO_PAN_LIMITS, autoPanEnd, DEFAULT_AUTO_PAN, laneSetting, LANES, panBreakpoints, STEP_SECONDS, valueAt } from './dsp/stem-automation.js';
+import { NumberField } from './NumberField.jsx';
 import { DELAY_LIMITS, delayTailSeconds } from './dsp/stem-delay.js';
-import { addPoint, applyTake, autoPanToPoints, copyRange, createTake, deletePoint, extendStroke, laneValue, movePoint, pasteAt, replaceRange } from './automation-edit.js';
+import { addPoint, applyTake, autoPanToPoints, copyRange, createTake, deletePoint, editLane, extendStroke, laneState, laneValue, movePoint, pasteAt, replaceRange, writeLane } from './automation-edit.js';
 
 // Pan and Width automation of one stem on a timeline (LAS-257). The lane shown is the session's own
 // (stem.automation), so what is drawn here is what plays and what the WAV gets. Every finished edit is
@@ -20,32 +21,12 @@ const describe = {
   pan: value => (percent(value) === 0 ? 'centre' : `${Math.abs(percent(value))} % ${value < 0 ? 'left' : 'right'}`),
   width: value => `${percent(value)} %${value === 0 ? ' (mono)' : percent(value) === 100 ? ' (unchanged)' : ''}`,
   send: value => `${percent(value)} %`,
+  depth: value => `${percent(value)} %${value === 0 ? ' (front)' : percent(value) === 100 ? ' (back)' : ''}`,
 };
-const SCALE = { pan: ['R', 'C', 'L'], width: ['200 %', '100 %', '0 %'], send: ['100 %', '50 %', '0 %'] };
-const VALUE_LABEL = { pan: 'Pan (%, left is negative)', width: 'Width (%)', send: 'Send (%)' };
-const settingOf = (stem, lane) => (lane === 'pan' ? stem.pan : lane === 'width' ? stem.width.width : stem.delay.send);
+const SCALE = { pan: ['R', 'C', 'L'], width: ['200 %', '100 %', '0 %'], send: ['100 %', '50 %', '0 %'], depth: ['Back', '50 %', 'Front'] };
+const VALUE_LABEL = { pan: 'Pan (%, left is negative)', width: 'Width (%)', send: 'Send (%)', depth: 'Depth (%)' };
 const PHRASE_EDGE = 0.02; // seconds a send takes to open and close around a phrase
 const seconds = value => `${value.toFixed(3)} s`;
-// What one undo step of a lane holds.
-const snapshot = (automation, lane) => (lane === 'pan' ? { points: automation.pan.points, autoPan: automation.autoPan } : { points: automation[lane].points });
-
-// A number applied on Enter or when the field is left; Escape or something that is no number restores it.
-function NumberField({ label, value, step, min, max, disabled, onCommit }) {
-  const [draft, setDraft] = useState(null);
-  function commit() {
-    if (draft === null) return;
-    setDraft(null);
-    const number = Number(draft);
-    if (draft.trim() !== '' && Number.isFinite(number)) onCommit(Math.min(max, Math.max(min, number)));
-  }
-  return (
-    <label>{label}
-      <input type="number" step={step} min={min} max={max} disabled={disabled} value={draft ?? value}
-        onChange={event => setDraft(event.target.value)} onBlur={commit}
-        onKeyDown={event => { if (event.key === 'Enter') commit(); if (event.key === 'Escape') { event.preventDefault(); setDraft(null); } }} />
-    </label>
-  );
-}
 
 export function AutomationEditor({ stems, store, history, live, duration, playing }) {
   const [stemId, setStemId] = useState(null);
@@ -68,7 +49,7 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
   const { points: saved, enabled } = stem.automation[lane];
   const points = draft ?? saved;
   const applies = lane !== 'width' || stem.widthApplies;
-  const fallback = settingOf(stem, lane);
+  const fallback = laneSetting(stem, lane);
   const { delay } = stem;
   const mode = enabled ? tool : 'manual';
   const end = Math.max(duration, saved.at(-1)?.time ?? 0, 1);
@@ -76,26 +57,19 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
   const span = shown.to - shown.from;
   const point = selected === null ? null : points[selected] ?? null;
   const historyKey = `${stem.trackId}:${lane}`;
-  const { undo: canUndo, redo: canRedo } = history.can(historyKey, snapshot(stem.automation, lane));
+  const { undo: canUndo, redo: canRedo } = history.can(historyKey, laneState(stem.automation, lane));
   const autoPan = lane === 'pan' ? stem.automation.autoPan ?? DEFAULT_AUTO_PAN : null;
 
-  function write(target, name, { autoPan: nextAutoPan, ...patch }) {
+  function attempt(change) {
     try {
-      store.act('setAutomation', target.id, { [name]: { ...target.automation[name], ...patch }, ...(nextAutoPan === undefined ? {} : { autoPan: nextAutoPan }) });
+      change();
       setProblem('');
-      return true;
     } catch (failure) {
       setProblem(`${failure.message} Nothing was changed.`);
-      return false;
     }
   }
-  // One finished edit: one undo step. Editing a lane that had no points yet also starts playing it.
-  function edit(next, target = stem, name = lane, more = {}) {
-    const before = snapshot(target.automation, name);
-    if (JSON.stringify({ ...before, points: next, ...more }) === JSON.stringify(before)) return;
-    const starts = !before.points.length && next.length > 0;
-    if (write(target, name, { points: next, enabled: target.automation[name].enabled || starts, ...more })) history.record(`${target.trackId}:${name}`, before, snapshot(store.getStems().find(s => s.id === target.id).automation, name));
-  }
+  const write = (target, name, patch) => attempt(() => writeLane(store, target, name, patch));
+  const edit = (next, target = stem, name = lane, more = {}) => attempt(() => editLane(store, history, target, name, next, more));
   // The delay's own settings (LAS-259). They are strip settings, like gain, not steps of the undo.
   async function setDelay(patch) {
     setProblem('');
@@ -115,7 +89,7 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
   }
   const setAutoPan = patch => edit(saved, stem, 'pan', { autoPan: { ...autoPan, ...patch } });
   function step(direction) {
-    const target = history.step(historyKey, snapshot(stem.automation, lane), direction);
+    const target = history.step(historyKey, laneState(stem.automation, lane), direction);
     if (!target) return;
     setSelected(null);
     write(stem, lane, target);
@@ -143,7 +117,7 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
     const position = session.playing() ? session.position() : current.last;
     const samples = current.recorder.finish(Math.max(position, current.last));
     session.release(current.id, current.lane);
-    edit(applyTake(target.automation[current.lane].points, samples, current.lane, settingOf(target, current.lane)), target, current.lane);
+    edit(applyTake(target.automation[current.lane].points, samples, current.lane, laneSetting(target, current.lane)), target, current.lane);
   }
   function gesture(value) {
     const session = latest.current.session();
@@ -317,6 +291,7 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
       {!applies && <p className="fine-print">This is a mono file. It has no side signal, so width has nothing to change; use Pan, or a stereo version of the stem.</p>}
       {lane === 'width' && applies && !stem.width.enabled && <p className="automation-note">Width is off for this stem, so its automation is not heard or exported. <button type="button" onClick={() => store.act('setWidth', stem.id, { enabled: true })}>Turn width on</button></p>}
       {lane === 'send' && !delay.enabled && <p className="automation-note">The delay is off for this stem, so its send does nothing. <button type="button" onClick={() => setDelay({ enabled: true })}>Turn delay on</button></p>}
+      {lane === 'depth' && !stem.depth.enabled && <p className="automation-note">Depth is off for this stem, so its lane does nothing. Turn it on under Stage, above.</p>}
       {problem && <p className="account-error" role="alert">{problem}</p>}
 
       <div className="automation-graph-frame">

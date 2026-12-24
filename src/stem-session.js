@@ -8,8 +8,10 @@
 // source and start new ones the same way. Alignment policy: each stem starts at session time
 // `offset` (0 by default, set in samples of the playback rate); the session lasts as long as the
 // longest stem; stems at another sample rate are resampled by the browser for playback.
-import { defaultAutomation, laneActive, laneBreakpoints, LANES, panAutomated, panBreakpoints, splitAt, validateAutomation, valueAt } from './dsp/stem-automation.js';
+import { defaultAutomation, heardValue, laneActive, laneBreakpoints, laneAutomated, laneSetting, LANES, panBreakpoints, splitAt, validateAutomation, valueAt } from './dsp/stem-automation.js';
 import { DEFAULT_DELAY, validateStemDelay, wetGain } from './dsp/stem-delay.js';
+import { DEFAULT_DEPTH, depthGain, validateStemDepth } from './dsp/stem-depth.js';
+import { depthMatchDb } from './depth-match.js';
 import { DEFAULT_WIDTH, deltaGains, LR2_Q, validateStemWidth } from './dsp/stem-width.js';
 
 export const START_LEAD_SECONDS = 0.05; // time for every source to be scheduled before the shared start
@@ -50,7 +52,17 @@ function buildWidthBranch(context, trim, pan) {
   return Object.assign(nodes, { high, low, filters });
 }
 
-export function createStemSession(context, output, { onEnded = () => {}, createDelay = null } = {}) {
+// The two parallel paths of a strip, both trim → send gain → processor → level gain → gate: the delay
+// (LAS-259) and the early reflections of its depth (LAS-260). `lane` automates the send gain, whose
+// constant value is the setting `amount`; `level` is the setting of the gain behind the processor.
+const SENDS = {
+  delay: { lane: 'send', amount: 'send', level: 'wetDb', gain: wetGain, validate: validateStemDelay, failed: 'The delay could not start for this stem, so it stays off.' },
+  depth: { lane: 'depth', amount: 'amount', level: 'levelDb', gain: depthGain, validate: validateStemDepth, failed: 'Depth could not start for this stem, so it stays off.' },
+};
+const KIND_OF = { send: 'delay', depth: 'depth' }; // by lane
+
+export function createStemSession(context, output, { onEnded = () => {}, createDelay = null, createDepth = null } = {}) {
+  const create = { delay: createDelay, depth: createDepth };
   const bus = new GainNode(context, { gain: 1, channelCount: 2, channelCountMode: 'explicit' });
   for (const input of output.inputs) bus.connect(input);
   const stems = [];
@@ -65,7 +77,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
   function updateGates() {
     const now = context.currentTime;
     for (const stem of stems) {
-      const value = audible(stem) ? 1 : 0;
+      const value = audible(stem) ? stem.matched?.gain ?? 1 : 0;
       stem.gate.gain.cancelScheduledValues(now);
       stem.gate.gain.setValueAtTime(stem.gate.gain.value, now);
       stem.gate.gain.linearRampToValueAtTime(value, now + GATE_RAMP_SECONDS);
@@ -85,49 +97,98 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
       out.push([stem.widthNodes.high.gain, split.map(p => ({ time: p.time, value: Math.min(0, p.value - 1) }))]);
       out.push([stem.widthNodes.low.gain, split.map(p => ({ time: p.time, value: Math.max(0, p.value - 1) }))]);
     }
-    const send = stem.delayNodes && !('send' in stem.touched) ? laneBreakpoints(stem.automation.send) : null;
-    if (send) out.push([stem.delayNodes.send.gain, send]);
+    for (const [kind, { lane }] of Object.entries(SENDS)) {
+      const breakpoints = stem.sends[kind] && !(lane in stem.touched) ? laneBreakpoints(stem.automation[lane]) : null;
+      if (breakpoints) out.push([stem.sends[kind].send.gain, breakpoints]);
+    }
     return out;
   }
 
   // The parameters one lane sets, at one steady value: [[AudioParam, value]].
   function steady(stem, lane, value) {
     if (lane === 'pan') return [[stem.panner.pan, value]];
-    if (lane === 'send') return stem.delayNodes ? [[stem.delayNodes.send.gain, value]] : [];
+    if (KIND_OF[lane]) return stem.sends[KIND_OF[lane]] ? [[stem.sends[KIND_OF[lane]].send.gain, value]] : [];
     if (!stem.widthNodes.length || !stem.width.enabled) return [];
     return [[stem.widthNodes.high.gain, Math.min(0, value - 1)], [stem.widthNodes.low.gain, Math.max(0, value - 1)]];
   }
-  const settingOf = (stem, lane) => (lane === 'pan' ? stem.pan : lane === 'send' ? stem.delay.send : stem.width.width);
-  const automated = (automation, lane) => (lane === 'pan' ? panAutomated(automation) : laneActive(automation[lane]));
+
+  // The level behind a send. While depth is compared with the dry stem its reflections are silent.
+  const levelOf = (stem, kind) => (kind === 'depth' && stem.matched ? 0 : SENDS[kind].gain(stem[kind]));
 
   // Echoes of what was playing are not carried into another place (LAS-259): a short fade, then the
-  // delay forgets them. Done before a new run is heard (the start lead is longer).
-  function clearEchoes(stem) {
-    if (!stem.delayNodes) return;
+  // processors forget them. Done before a new run is heard (the start lead is longer).
+  function clearEchoes(stem, kinds = Object.keys(SENDS)) {
     const now = context.currentTime;
-    const { wet, delay } = stem.delayNodes;
-    const present = wet.gain.value;
-    wet.gain.cancelScheduledValues(now);
-    wet.gain.setValueAtTime(present, now);
-    wet.gain.linearRampToValueAtTime(0, now + GATE_RAMP_SECONDS);
-    delay.clear(now + GATE_RAMP_SECONDS);
-    wet.gain.setValueAtTime(0, now + 2 * GATE_RAMP_SECONDS);
-    wet.gain.linearRampToValueAtTime(wetGain(stem.delay), now + 3 * GATE_RAMP_SECONDS);
-  }
-
-  function connectDelay(stem) {
-    const { send, delay, wet, connected } = stem.delayNodes;
-    if (connected === stem.delay.enabled) return;
-    stem.delayNodes.connected = stem.delay.enabled;
-    if (stem.delay.enabled) {
-      stem.trim.connect(send).connect(delay.node).connect(wet).connect(stem.gate);
-      clearEchoes(stem);
-    } else {
-      stem.trim.disconnect(send);
-      wet.disconnect();
+    for (const kind of kinds) {
+      if (!stem.sends[kind]) continue;
+      const { wet, processor } = stem.sends[kind];
+      const present = wet.gain.value;
+      wet.gain.cancelScheduledValues(now);
+      wet.gain.setValueAtTime(present, now);
+      wet.gain.linearRampToValueAtTime(0, now + GATE_RAMP_SECONDS);
+      processor.clear(now + GATE_RAMP_SECONDS);
+      wet.gain.setValueAtTime(0, now + 2 * GATE_RAMP_SECONDS);
+      wet.gain.linearRampToValueAtTime(levelOf(stem, kind), now + 3 * GATE_RAMP_SECONDS);
     }
   }
-  const nodesOf = stem => [stem.trim, stem.panner, stem.gate, stem.meter, stem.chain?.node, ...stem.widthNodes, stem.delayNodes?.send, stem.delayNodes?.delay.node, stem.delayNodes?.wet].filter(Boolean);
+
+  function connectSend(stem, kind) {
+    const nodes = stem.sends[kind];
+    if (nodes.connected === stem[kind].enabled) return;
+    nodes.connected = stem[kind].enabled;
+    if (nodes.connected) {
+      stem.trim.connect(nodes.send).connect(nodes.processor.node).connect(nodes.wet).connect(stem.gate);
+      clearEchoes(stem, [kind]);
+    } else {
+      stem.trim.disconnect(nodes.send);
+      nodes.wet.disconnect();
+    }
+  }
+  const nodesOf = stem => [
+    stem.trim, stem.panner, stem.gate, stem.meter, stem.chain?.node, ...stem.widthNodes,
+    ...Object.values(stem.sends).filter(Boolean).flatMap(({ send, processor, wet }) => [send, processor.node, wet]),
+  ].filter(Boolean);
+
+  // A patch of a send's settings. Refuses values outside the bounds and leaves the stem as it was. The
+  // nodes are made when it is first switched on, so the promise resolves once it is heard.
+  async function setSend(id, kind, patch) {
+    const { lane, amount, level, validate, failed } = SENDS[kind];
+    const stem = stems.find(s => s.id === id);
+    const before = stem[kind];
+    stem[kind] = validate({ ...before, ...patch });
+    if (stem[kind].enabled && !stem.sends[kind]) {
+      try {
+        const settings = stem[kind];
+        stem.starting[kind] ??= create[kind](context, settings).then(processor => ({ processor, sent: settings }));
+        const { processor, sent } = await stem.starting[kind];
+        if (!stems.includes(stem)) { processor.node.disconnect(); return; }
+        stem.sends[kind] ??= { processor, sent, connected: false, send: new GainNode(context, { gain: stem[kind][amount] }), wet: new GainNode(context, { gain: levelOf(stem, kind) }) };
+      } catch {
+        stem.starting[kind] = null;
+        stem[kind] = { ...stem[kind], enabled: false };
+        throw new StemError(failed);
+      }
+    }
+    const nodes = stem.sends[kind];
+    if (!nodes) return;
+    // On/off, amount and level are gains here; the processor only hears about the rest.
+    const shape = settings => JSON.stringify({ ...settings, enabled: null, [amount]: null, [level]: null });
+    if (shape(stem[kind]) !== shape(nodes.sent)) nodes.processor.setSettings(stem[kind]);
+    nodes.sent = stem[kind];
+    if (stem[kind][level] !== before[level]) nodes.wet.gain.setTargetAtTime(levelOf(stem, kind), context.currentTime, GATE_RAMP_SECONDS / 3);
+    if (!laneAutomated(stem.automation, lane) && !(lane in stem.touched)) nodes.send.gain.setTargetAtTime(stem[kind][amount], context.currentTime, GATE_RAMP_SECONDS / 3);
+    const starts = stem[kind].enabled && !nodes.connected;
+    connectSend(stem, kind);
+    if (starts && playing) scheduleAutomation(stem);
+  }
+
+  // Ends or starts the matched comparison of a stem's depth with the dry stem (LAS-260).
+  function setMatched(stem, matched) {
+    if (stem.matched === matched) return;
+    stem.matched = matched;
+    updateGates();
+    if (stem.sends.depth) stem.sends.depth.wet.gain.setTargetAtTime(levelOf(stem, 'depth'), context.currentTime, GATE_RAMP_SECONDS / 3);
+  }
 
   // Schedules a stem's lanes on the audio clock for the current run. The strip hears a sample one
   // chain latency after its source played it, so the lanes are late by the same amount. The present
@@ -178,7 +239,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
       source.disconnect();
     }
     playing = null;
-    stems.forEach(clearEchoes);
+    for (const stem of stems) clearEchoes(stem);
   }
 
   function startSources(from) {
@@ -232,7 +293,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
       // unchanged. Mono stems have no side signal and get no branch.
       const widthNodes = buffer.numberOfChannels === 1 ? [] : buildWidthBranch(context, trim, pan);
       const stem = {
-        widthNodes, width: { ...DEFAULT_WIDTH }, automation: defaultAutomation(), delay: { ...DEFAULT_DELAY }, delayNodes: null, touched: {}, trackId: crypto.randomUUID(),
+        widthNodes, width: { ...DEFAULT_WIDTH }, automation: defaultAutomation(), delay: { ...DEFAULT_DELAY }, depth: { ...DEFAULT_DEPTH }, sends: { delay: null, depth: null }, starting: {}, matched: null, touched: {}, trackId: crypto.randomUUID(),
         id: nextId++, name: info.name, fileSampleRate: info.sampleRate, fileChannels: info.channels, buffer,
         file: info.file ?? null, sha256: info.sha256 ?? null, params: info.params ?? null, chainLabel: 'bypass', chain,
         offset: 0, gainDb: 0, pan: 0, mute: false, solo: false, trim, panner: pan, gate, meter,
@@ -254,8 +315,8 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
       updateGates();
       if (wasPlaying && stems.length) startSources(position);
     },
-    stems: () => stems.map(({ id, name, fileSampleRate, fileChannels, buffer, offset, gainDb, pan, mute, solo, file, sha256, params, chainLabel, width, automation, trackId, delay }) => ({
-      id, trackId, automation, delay, name, fileSampleRate, fileChannels, duration: buffer.duration, channels: buffer.numberOfChannels, offset, gainDb, pan, mute, solo, audible: audible({ mute, solo }),
+    stems: () => stems.map(({ id, name, fileSampleRate, fileChannels, buffer, offset, gainDb, pan, mute, solo, file, sha256, params, chainLabel, width, automation, trackId, delay, depth, matched }) => ({
+      id, trackId, automation, delay, depth, comparedDb: matched?.db ?? null, name, fileSampleRate, fileChannels, duration: buffer.duration, channels: buffer.numberOfChannels, offset, gainDb, pan, mute, solo, audible: audible({ mute, solo }),
       width: { ...width }, widthApplies: buffer.numberOfChannels !== 1,
       file, sha256, params, chainLabel,
     })),
@@ -318,7 +379,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
       const stem = stems.find(s => s.id === id);
       stem.pan = Math.max(-1, Math.min(1, value));
       if ('pan' in stem.touched || laneActive(stem.automation.pan)) return; // kept for when the lane is switched off
-      if (panAutomated(stem.automation)) { // Auto Pan alone: the slider still decides outside its range
+      if (laneAutomated(stem.automation, 'pan')) { // Auto Pan alone: the slider still decides outside its range
         if (playing) scheduleAutomation(stem);
         return;
       }
@@ -349,14 +410,14 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
       }
     },
     // Pan and Width automation (LAS-256): a patch of whole parts, { pan }, { width },
-    // { send } and/or { autoPan }. Refuses
+    // { send }, { depth } and/or { autoPan }. Refuses
     // invalid times and values (StemAutomationError) and leaves the stem as it was.
     setAutomation(id, patch) {
       const stem = stems.find(s => s.id === id);
       const before = stem.automation;
       stem.automation = validateAutomation({ ...before, ...patch });
       for (const lane of Object.keys(LANES)) {
-        if (automated(before, lane) && !automated(stem.automation, lane)) for (const [param, value] of steady(stem, lane, settingOf(stem, lane))) glideTo(param, value);
+        if (laneAutomated(before, lane) && !laneAutomated(stem.automation, lane)) for (const [param, value] of steady(stem, lane, laneSetting(stem, lane))) glideTo(param, value);
       }
       if (playing) scheduleAutomation(stem);
     },
@@ -372,41 +433,26 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
       const stem = stems.find(s => s.id === id);
       if (!stem || !(lane in stem.touched)) return;
       delete stem.touched[lane];
-      if (automated(stem.automation, lane)) {
+      if (laneAutomated(stem.automation, lane)) {
         if (playing) scheduleAutomation(stem);
-      } else for (const [param, value] of steady(stem, lane, settingOf(stem, lane))) glideTo(param, value);
+      } else for (const [param, value] of steady(stem, lane, laneSetting(stem, lane))) glideTo(param, value);
     },
-    // The stem's echo send (LAS-259): a patch of delay settings. Refuses values outside the bounds
-    // (StemDelayError) and leaves the stem as it was. The nodes are made when a delay is first
-    // switched on, so the promise resolves once it is heard.
-    async setDelay(id, patch) {
+    setDelay: (id, patch) => setSend(id, 'delay', patch),
+    async setDepth(id, patch) {
       const stem = stems.find(s => s.id === id);
-      const before = stem.delay;
-      stem.delay = validateStemDelay({ ...before, ...patch });
-      if (stem.delay.enabled && !stem.delayNodes) {
-        if (!createDelay) throw new StemError('The delay is not available here.');
-        try {
-          const settings = stem.delay;
-          stem.delayStarting ??= createDelay(context, settings).then(delay => ({ delay, sent: settings }));
-          const { delay, sent } = await stem.delayStarting;
-          if (!stems.includes(stem)) { delay.node.disconnect(); return; }
-          stem.delayNodes ??= { delay, send: new GainNode(context, { gain: stem.delay.send }), wet: new GainNode(context, { gain: wetGain(stem.delay) }), connected: false, sent };
-        } catch {
-          stem.delayStarting = null;
-          stem.delay = { ...stem.delay, enabled: false };
-          throw new StemError('The delay could not start for this stem, so it stays off.');
-        }
-      }
-      if (!stem.delayNodes) return;
-      const { delay, send, wet } = stem.delayNodes;
-      const shape = ({ mode, first, leftMs, rightMs, feedback, lowCutHz, highCutHz }) => JSON.stringify([mode, first, leftMs, rightMs, feedback, lowCutHz, highCutHz]);
-      if (shape(stem.delay) !== shape(stem.delayNodes.sent)) delay.setSettings(stem.delay); // level and send are not in there
-      stem.delayNodes.sent = stem.delay;
-      if (stem.delay.wetDb !== before.wetDb) wet.gain.setTargetAtTime(wetGain(stem.delay), context.currentTime, GATE_RAMP_SECONDS / 3);
-      if (!automated(stem.automation, 'send') && !('send' in stem.touched)) send.gain.setTargetAtTime(stem.delay.send, context.currentTime, GATE_RAMP_SECONDS / 3);
-      const starts = stem.delay.enabled && !stem.delayNodes.connected;
-      connectDelay(stem);
-      if (starts && playing) scheduleAutomation(stem);
+      const settings = validateStemDepth({ ...stem.depth, ...patch });
+      setMatched(stem, null); // the measured match belongs to the old settings
+      await setSend(id, 'depth', settings);
+    },
+    // Matched A/B of the depth (LAS-260): `on` plays the stem without its reflections, lifted to the
+    // same average level. Listening only: it is not saved, and a render never reads it. Returns the lift
+    // in dB.
+    compareDepth(id, on) {
+      const stem = stems.find(s => s.id === id);
+      if (!on || !stem.depth.enabled) { setMatched(stem, null); return 0; }
+      const db = depthMatchDb(stem, heardValue(stem, 'depth', currentPosition()));
+      setMatched(stem, { gain: 10 ** (db / 20), db });
+      return db;
     },
     // The strip's saved identity (recall and relink). IDs stay unique: a strip that already has this
     // one takes the ID the stem gives up.
