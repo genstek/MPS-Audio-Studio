@@ -150,6 +150,7 @@ self.onmessage = async ({ data: { mode, file, params, bitDepth = 24, segment, re
     self.postMessage({ type: 'done', report, bytes }, [bytes]);
   } catch (error) {
     const known = error instanceof WavDecodeError || error instanceof AlbumError || error instanceof MetadataError || error instanceof ExportCheckError || error instanceof ChainParamsError || error instanceof ComparisonError || error instanceof StemRenderError || error instanceof ResampleError || error instanceof StemAutomationError || error instanceof StemDelayError || error instanceof StemDepthError;
+    if (!known) console.error('Render worker:', error); // the page shows only a general message
     self.postMessage({ type: 'error', message: known ? error.message : 'Rendering failed unexpectedly. Try again.' });
   }
 };
