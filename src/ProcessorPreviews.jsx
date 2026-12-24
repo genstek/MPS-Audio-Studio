@@ -166,7 +166,7 @@ export function SaturationThumbnail({ saturation, large = false }) {
 // Multiband: how far a steady sound at 0 dBFS in every band is turned down, 20 Hz to 20 kHz, +12 to −24 dB.
 export function MultibandThumbnail({ multiband, sampleRate = 48000, large = false }) {
   const gains = MULTIBAND_BANDS.map(name => multibandGainDb(0, multiband[name]) + multiband[name].gainDb);
-  const [low, mid, high, lowLog, highLog] = useEased([...gains, Math.log(multiband.lowHz), Math.log(multiband.highHz)]);
+  const [low, mid, high, lowLog, highLog] = useEased([...gains, Math.log(multiband.lowHz), Math.log(Math.min(multiband.highHz, 0.45 * (sampleRate || 48000)))]); // as the chain runs it
   const width = large ? 320 : W, height = large ? 220 : H;
   const x = hz => (Math.log(hz / 20) / Math.log(1000)) * width;
   const y = db => 4 + ((12 - Math.max(-24, Math.min(12, db))) / 36) * (height - 8);
