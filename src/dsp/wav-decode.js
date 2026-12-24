@@ -42,9 +42,9 @@ function sampleReader(view, { encoding, bitsPerSample }) {
   }
 }
 
-// bytes: ArrayBuffer of the whole file. Returns { encoding, channels, sampleRate, bitsPerSample,
-// frames, samples: Float32Array per channel }. Throws WavDecodeError with a user-readable message.
-export function decodeWav(bytes) {
+// bytes: ArrayBuffer of the whole file. Returns { encoding, channels, sampleRate, bitsPerSample, frames,
+// read(channel, frame) }. Throws WavDecodeError with a user-readable message.
+export function openWav(bytes) {
   if (bytes.byteLength < 44) throw new WavDecodeError('This file is too short to be a WAV.');
   const view = new DataView(bytes);
   if (tag(view, 0) !== 'RIFF' || tag(view, 8) !== 'WAVE') throw new WavDecodeError('This file is not a WAV (RIFF/WAVE header missing).');
@@ -64,16 +64,23 @@ export function decodeWav(bytes) {
       const frames = length / format.blockAlign;
       const read = sampleReader(view, format);
       const width = format.bitsPerSample / 8;
-      const samples = Array.from({ length: format.channels }, (_, channel) => {
-        const out = new Float32Array(frames);
-        for (let n = 0, at = body + channel * width; n < frames; n++, at += format.blockAlign) out[n] = read(at);
-        return out;
-      });
-      return { ...format, frames, samples };
+      const { blockAlign } = format;
+      return { ...format, frames, read: (channel, frame) => read(body + channel * width + frame * blockAlign) };
     }
     offset = body + length + (length % 2); // chunks are padded to even sizes
   }
   throw new WavDecodeError('No audio data was found in the first 64 chunks of this file.');
+}
+
+// The same with the audio itself: samples, a Float32Array per channel.
+export function decodeWav(bytes) {
+  const { read, ...wav } = openWav(bytes);
+  const samples = Array.from({ length: wav.channels }, (_, channel) => {
+    const out = new Float32Array(wav.frames);
+    for (let n = 0; n < wav.frames; n++) out[n] = read(channel, n);
+    return out;
+  });
+  return { ...wav, samples };
 }
 
 // Format and length from the start of a file (at least its header) and the file's total size,
