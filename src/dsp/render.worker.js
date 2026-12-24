@@ -12,6 +12,8 @@ import { measureLoudness } from './loudness.js';
 import { truePeak } from './true-peak.js';
 import { encodeWav } from './wav-encode.js';
 import { decodeWav, WavDecodeError } from './wav-decode.js';
+import { MetadataError } from './wav-metadata.js';
+import { ExportCheckError, verifyExport } from './verify-export.js';
 import { ChainParamsError } from './chain-params.js';
 import { resample, checkConversion, ResampleError, SUPPORTED_RATES } from './resample.js';
 
@@ -26,10 +28,10 @@ import { resample, checkConversion, ResampleError, SUPPORTED_RATES } from './res
 const db = value => (value > 0 ? 20 * Math.log10(value) : null);
 const peakOf = channel => channel.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
 
-self.onmessage = async ({ data: { mode, file, params, bitDepth = 24, segment, reference, stems, includeTail = false, targetSampleRate = null, resampleOnly = false } }) => {
+self.onmessage = async ({ data: { mode, file, params, bitDepth = 24, segment, reference, stems, includeTail = false, targetSampleRate = null, resampleOnly = false, metadata = null } }) => {
   try {
     if (mode === 'stems' || mode === 'stem-mix') {
-      await renderStems(stems, params, bitDepth, mode === 'stem-mix'); // awaited, so its errors reach the catch below
+      await renderStems(stems, params, bitDepth, mode === 'stem-mix', metadata); // awaited, so its errors reach the catch below
       return;
     }
     self.postMessage({ type: 'progress', stage: 'Reading the file…', fraction: 0 });
@@ -108,12 +110,16 @@ self.onmessage = async ({ data: { mode, file, params, bitDepth = 24, segment, re
       return;
     }
     self.postMessage({ type: 'progress', stage: 'Writing the WAV file…', fraction: 0.92 });
-    const { bytes, clippedSamples } = encodeWav(rendered.channels, outRate, { bitDepth });
+    const { bytes, clippedSamples } = encodeWav(rendered.channels, outRate, { bitDepth, metadata });
+    self.postMessage({ type: 'progress', stage: 'Checking the written file…', fraction: 0.96 });
+    const check = verifyExport(bytes, rendered.channels, { sampleRate: outRate, bitDepth, metadata });
     const loudness = measureLoudness(rendered.channels, outRate);
     const report = {
       name: file.name.replace(/\.wav$/i, '') + (resampleOnly ? `-${outRate / 1000}k` : '-master') + '.wav',
       sampleRate: outRate,
       channelStability: scanExport(bytes),
+      check,
+      ceiling: !resampleOnly && params?.limiter?.enabled === true ? params.limiter.ceiling : null,
       sourceSampleRate: source.sampleRate,
       resampled: converting,
       resampleOnly,
@@ -136,7 +142,7 @@ self.onmessage = async ({ data: { mode, file, params, bitDepth = 24, segment, re
     };
     self.postMessage({ type: 'done', report, bytes }, [bytes]);
   } catch (error) {
-    const known = error instanceof WavDecodeError || error instanceof ChainParamsError || error instanceof ComparisonError || error instanceof StemRenderError || error instanceof ResampleError || error instanceof StemAutomationError || error instanceof StemDelayError || error instanceof StemDepthError;
+    const known = error instanceof WavDecodeError || error instanceof MetadataError || error instanceof ExportCheckError || error instanceof ChainParamsError || error instanceof ComparisonError || error instanceof StemRenderError || error instanceof ResampleError || error instanceof StemAutomationError || error instanceof StemDelayError || error instanceof StemDepthError;
     self.postMessage({ type: 'error', message: known ? error.message : 'Rendering failed unexpectedly. Try again.' });
   }
 };
@@ -144,7 +150,7 @@ self.onmessage = async ({ data: { mode, file, params, bitDepth = 24, segment, re
 // Stem master (LAS-35): every stem is decoded from its own file, converted to the highest
 // rate among the stems when they differ (LAS-126; reported per stem), rendered through its own chain, gain, pan and offset, summed and rendered through the master chain. Samples beyond
 // full scale are clipped and counted in the report, never normalised.
-async function renderStems(list, master, bitDepth, masterOnly) {
+async function renderStems(list, master, bitDepth, masterOnly, metadata) {
   const decoded = [];
   for (const [i, stem] of list.entries()) {
     self.postMessage({ type: 'progress', stage: `Reading ${stem.name}…`, fraction: 0.05 * (i / list.length) });
@@ -155,8 +161,11 @@ async function renderStems(list, master, bitDepth, masterOnly) {
   const mix = renderStemMix({ stems: unified, master, masterOnly, onProgress: (stage, fraction) => self.postMessage({ type: 'progress', stage, fraction: 0.25 + 0.6 * fraction }) });
   self.postMessage({ type: 'progress', stage: 'Writing the WAV files…', fraction: 0.9 });
   const describe = (name, channels, stereo = null) => {
-    const { bytes, clippedSamples } = encodeWav(channels, mix.sampleRate, { bitDepth });
+    const information = masterOnly ? metadata : null; // the information describes the mix, not a single stem
+    const { bytes, clippedSamples } = encodeWav(channels, mix.sampleRate, { bitDepth, metadata: information });
     return {
+      check: verifyExport(bytes, channels, { sampleRate: mix.sampleRate, bitDepth, metadata: information }),
+      ceiling: masterOnly && master?.limiter?.enabled === true ? master.limiter.ceiling : null,
       name, bytes, stereo, clippedSamples, frames: mix.frames, duration: mix.frames / mix.sampleRate, sampleRate: mix.sampleRate, channels: channels.length, bitDepth,
       samplePeakDbfs: db(Math.max(...channels.map(peakOf))), truePeakDbtp: db(Math.max(...channels.map(channel => truePeak(channel)))),
       integratedLufs: measureLoudness(channels, mix.sampleRate).integratedLufs,
