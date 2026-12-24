@@ -2,6 +2,7 @@ import { ChainParamsError, validateChain } from './dsp/chain-params.js';
 import { MarkerIntentError, validateIntents } from './marker-intent.js';
 import { StemAutomationError, validateAutomation } from './dsp/stem-automation.js';
 import { cleanTrackId } from './stem-session-file.js';
+import { StemDelayError, validateStemDelay } from './dsp/stem-delay.js';
 import { StemWidthError, validateStemWidth } from './dsp/stem-width.js';
 
 // Project files (LAS-60 / LAS-69): versioned JSON, schema mps-project v1.
@@ -17,7 +18,7 @@ import { StemWidthError, validateStemWidth } from './dsp/stem-width.js';
 // position, analysis and comparison results, proposals in progress, undo history.
 export const PROJECT_SCHEMA = 'mps-project';
 export const PROJECT_VERSION = 1;
-export const PROJECT_FILE_LIMIT = 16 * 1024 * 1024; // settings only; 24 stems with full automation lanes take about 12 MiB
+export const PROJECT_FILE_LIMIT = 32 * 1024 * 1024; // settings only; 24 stems with full automation lanes take about 21 MiB
 export const PROJECT_EXTENSION = '.mps-project.json';
 const WINDOWS = ['eq', 'dynamics', 'limiter', 'space'];
 
@@ -44,7 +45,7 @@ function stem(entry, i) {
   const base = media(entry, `Stem ${i + 1}`);
   for (const key of ['offset', 'gainDb', 'pan']) if (!isNumber(entry[key])) throw new ProjectFileError(`Stem ${i + 1}: ${key} must be a number.`);
   if (entry.offset < 0 || entry.offset > 600 || entry.gainDb < -24 || entry.gainDb > 12 || entry.pan < -1 || entry.pan > 1) throw new ProjectFileError(`Stem ${i + 1} has an offset, gain or pan outside the supported range.`);
-  return { ...base, trackId: cleanTrackId(entry.trackId), offset: entry.offset, gainDb: entry.gainDb, pan: entry.pan, mute: Boolean(entry.mute), solo: Boolean(entry.solo), chainLabel: String(entry.chainLabel ?? 'from project'), chain: validateChain(entry.chain), width: validateStemWidth(entry.width), automation: validateAutomation(entry.automation) };
+  return { ...base, trackId: cleanTrackId(entry.trackId), offset: entry.offset, gainDb: entry.gainDb, pan: entry.pan, mute: Boolean(entry.mute), solo: Boolean(entry.solo), chainLabel: String(entry.chainLabel ?? 'from project'), chain: validateChain(entry.chain), width: validateStemWidth(entry.width), automation: validateAutomation(entry.automation), delay: validateStemDelay(entry.delay) };
 }
 
 function windows(layout) {
@@ -87,6 +88,7 @@ export function validateProject(input) {
   } catch (failure) {
     if (failure instanceof MarkerIntentError) throw new ProjectFileError(`The project's ${failure.message}`);
     if (failure instanceof StemAutomationError) throw new ProjectFileError(`The project's stem automation is invalid: ${failure.message}`);
+    if (failure instanceof StemDelayError) throw new ProjectFileError(`The project's stem delay settings are invalid: ${failure.message}`);
     if (failure instanceof StemWidthError) throw new ProjectFileError(`The project's stem width settings are invalid: ${failure.message}`);
     if (failure instanceof ChainParamsError) throw new ProjectFileError(`The project's settings are invalid: ${failure.message}`);
     throw failure;
@@ -128,7 +130,7 @@ export function projectKey({ project, track, stems, chain, listening, windowLayo
   return JSON.stringify({
     id: project?.id ?? null, name: project?.name ?? null,
     track: track ? [track.name, track.size, track.identity ?? null] : null,
-    stems: (stems ?? []).map(s => [s.name, s.sha256, s.offset, s.gainDb, s.pan, s.mute, s.solo, s.chainLabel, s.params, s.width ?? null, s.automation ?? null]),
+    stems: (stems ?? []).map(s => [s.name, s.sha256, s.offset, s.gainDb, s.pan, s.mute, s.solo, s.chainLabel, s.params, s.width ?? null, s.automation ?? null, s.delay ?? null]),
     chain, listening,
     windows: Object.fromEntries(Object.entries(windowLayout ?? {}).map(([k, w]) => [k, [Boolean(w.open), w.position?.x ?? null, w.position?.y ?? null]])),
     intents: intents?.length ? intents : undefined,

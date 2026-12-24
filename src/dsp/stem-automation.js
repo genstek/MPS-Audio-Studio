@@ -1,4 +1,4 @@
-// Per-stem Pan and Width automation (LAS-256): one lane per parameter, each an ordered list of
+// Per-stem Pan, Width and delay-send automation (LAS-256, LAS-259): one lane per parameter, each an ordered list of
 // points in PROJECT seconds (0 = the start of the stem session, whatever the stem's own offset is).
 //   automation: { pan: { enabled, points: [{ time, value, curve }] }, width: { … } }
 //   curve       how the value moves from this point to the next one: 'linear' or 'hold'
@@ -22,11 +22,12 @@ export const CURVES = Object.freeze(['linear', 'hold']);
 export const LANES = Object.freeze({
   pan: Object.freeze({ label: 'Pan', min: -1, max: 1, neutral: 0 }),
   width: Object.freeze({ label: 'Width', min: WIDTH_LIMITS.width[0], max: WIDTH_LIMITS.width[1], neutral: 1 }),
+  send: Object.freeze({ label: 'Delay send', min: 0, max: 1, neutral: 1 }), // LAS-259
 });
 
 const finite = v => typeof v === 'number' && Number.isFinite(v);
 const emptyLane = () => ({ enabled: false, points: [] });
-export const defaultAutomation = () => ({ pan: emptyLane(), width: emptyLane(), autoPan: null });
+export const defaultAutomation = () => ({ pan: emptyLane(), width: emptyLane(), send: emptyLane(), autoPan: null });
 
 // Auto Pan (LAS-258): a repeated smooth move over one time range, from its own few numbers.
 //   from, period, cycles   seconds, seconds per right–left cycle, how many (halves allowed)
@@ -114,7 +115,7 @@ function validateLane(name, input) {
 // saved before automation existed) are off and empty.
 export function validateAutomation(input) {
   if (input !== undefined && input !== null && (typeof input !== 'object' || Array.isArray(input))) throw new StemAutomationError('The automation is not valid.');
-  return { pan: validateLane('pan', input?.pan), width: validateLane('width', input?.width), autoPan: validateAutoPan(input?.autoPan) };
+  return { pan: validateLane('pan', input?.pan), width: validateLane('width', input?.width), send: validateLane('send', input?.send), autoPan: validateAutoPan(input?.autoPan) };
 }
 
 export const laneActive = lane => Boolean(lane?.enabled && lane.points.length);

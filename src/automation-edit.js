@@ -90,7 +90,7 @@ export function thin(samples, tolerance) {
   return samples.filter((_, i) => keep.has(i));
 }
 
-export const TOLERANCE = Object.freeze({ pan: 0.01, width: 0.01 }); // 1 %
+export const TOLERANCE = Object.freeze({ pan: 0.01, width: 0.01, send: 0.01 }); // 1 %
 
 // Adds a sample to a stroke drawn in either direction: going back over a time replaces what was there.
 export function extendStroke(stroke, sample) {
