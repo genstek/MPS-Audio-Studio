@@ -27,12 +27,12 @@ export const providerById = id => PROVIDERS.find(p => p.id === id) ?? null;
 export const CAPABILITIES = Object.freeze({
   'master-eq': { label: 'Master EQ (parametric, 24 bands per channel)', available: true, executable: true, where: 'AI Co-Producer or Suggestions in the Master panel' },
   'master-compressor': { label: 'Master compressor', available: true, executable: false, where: 'Mixer → Edit compressor (manual)' },
+  'de-esser': { label: 'De-esser', available: true, executable: false, where: 'Mixer → Edit de-esser (manual)' },
   'master-space': { label: 'Space (algorithmic reverb)', available: true, executable: false, where: 'Mixer → Edit space (manual)' },
   'master-limiter': { label: 'Master limiter (true-peak ceiling)', available: true, executable: false, where: 'Mixer → Edit limiter (manual)' },
   'stem-width': { label: 'Per-stem stereo width (LAS-128)', available: true, executable: false, where: 'Stems mixer → width per stem (manual)' },
   'export-resample': { label: 'Export sample-rate conversion', available: true, executable: false, where: `Export: ${SUPPORTED_RATES.map(r => `${r / 1000} kHz`).join(', ')}` },
   'master-width': { label: 'Master stereo width / M-S processing', available: false, planned: 'M5 (separate DSP PR)' },
-  'de-esser': { label: 'De-esser', available: false, planned: 'M5 (separate DSP PR)' },
   'dynamic-eq': { label: 'Dynamic EQ', available: false, planned: 'M5 (separate DSP PR)' },
   multiband: { label: 'Multiband compression', available: false, planned: 'M5 (separate DSP PR)' },
   automation: { label: 'Parameter automation / section-specific processing', available: false, planned: 'M5 (separate DSP PR)' },

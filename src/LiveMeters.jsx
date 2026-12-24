@@ -16,7 +16,7 @@ export function LiveMeters({ engine, which, active }) {
   const [history, setHistory] = useState([]); // largest reduction in each 100 ms, oldest first
   const bin = useRef(0);
   useEffect(() => {
-    const key = which === 'compressor' ? 'compressorGainReductionDb' : 'limiterGainReductionDb';
+    const key = `${which}GainReductionDb`;
     let timer;
     const stop = engine.current?.onMeters(meters => {
       bin.current = Math.max(bin.current, meters[key]);

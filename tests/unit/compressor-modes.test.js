@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { COMPRESSOR_MODES, defaultChain, parseChain, validateChain } from '../../src/dsp/chain-params.js';
+import { CHAIN_VERSION, COMPRESSOR_MODES, defaultChain, parseChain, validateChain } from '../../src/dsp/chain-params.js';
 import { createChain, renderChain } from '../../src/dsp/chain.js';
 import { MIN_PRE_ROLL_SECONDS, preRollSeconds, renderSegment } from '../../src/dsp/segment-render.js';
 import { applyModulePreset, serializeModulePreset } from '../../src/module-presets.js';
@@ -35,7 +35,7 @@ const within = (value, expected, part) => { expect(value).toBeGreaterThan(expect
 describe('settings', () => {
   test('a version 2 file loads as the Transparent compressor it had, and sounds the same', () => {
     const params = parseChain(readFileSync(new URL('../fixtures/chain-v2.json', import.meta.url), 'utf8'));
-    expect(params.version).toBe(3);
+    expect(params.version).toBe(CHAIN_VERSION);
     expect(params.compressor).toEqual({ enabled: true, threshold: -24, ratio: 3, attack: 12, release: 180, knee: 6, makeup: 4, detector: 'rms', mode: 'transparent', sidechainHpHz: 0 });
     // Measured with the version before the modes (main at e88c1ca).
     const { channels } = renderChain(params, FIXTURES.programme(48000), 48000);

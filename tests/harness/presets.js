@@ -38,7 +38,13 @@ function compressorMode(mode) {
   return validateChain({ ...params, compressor: { ...params.compressor, enabled: true, threshold: -26, ratio: 4, attack: 5, release: 120, makeup: 3, mode, sidechainHpHz: 120 } });
 }
 
+// #56: the de-esser taking a good part of the band.
+function deEsser() {
+  const params = defaultChain();
+  return validateChain({ ...params, deEsser: { ...params.deEsser, enabled: true, thresholdDb: -40, rangeDb: 9 } });
+}
+
 export const PRESETS = {
   bypass: bypass(), default: defaultChain(), master: master(), independent: independent(), space: space(),
-  opto: compressorMode('opto'), fet: compressorMode('fet'), bus: compressorMode('bus'),
+  opto: compressorMode('opto'), fet: compressorMode('fet'), bus: compressorMode('bus'), deEsser: deEsser(),
 };

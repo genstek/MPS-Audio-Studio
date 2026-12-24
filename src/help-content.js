@@ -13,6 +13,7 @@ export const HELP_SECTIONS = [
   ['mixer', 'Mixer and editor windows'],
   ['eq', 'EQ'],
   ['dynamics', 'Dynamics (compressor)'],
+  ['deesser', 'De-esser'],
   ['limiter', 'Limiter'],
   ['space', 'Space (reverb)'],
   ['presets', 'Presets and settings files'],
@@ -56,6 +57,7 @@ const entries = [
   ['mixer.dynamics', 'Dynamics module', 'Compressor; opens the Dynamics editor.', 'The card shows the configured transfer curve and the live gain reduction while playing.'],
   ['mixer.limiter', 'Limiter module', 'True-peak limiter; opens the Limiter editor.', 'The card shows the ceiling curve and the live gain reduction while playing.'],
   ['mixer.space', 'Space module', 'Stereo reverb; opens the Space editor.', 'The card shows the configured decay: pre-delay, the decay line, the faster high-frequency fall and the dry/wet balance.'],
+  ['mixer.deesser', 'De-esser module', 'Turns down harsh S sounds; opens the De-esser editor.', 'The card shows the cut at full range from 1 to 20 kHz and the live gain reduction while playing.'],
   ['mixer.window', 'Move window', 'Drag the title bar to move the editor; with the keyboard use the arrow keys here (Home resets).', 'Arrow keys move 16 px, Shift+arrow 64 px, Home puts the window back. Windows stay inside the browser window and keep their place when closed and reopened.'],
   // EQ
   ['eq.channels', 'EQ edit mode (Link / Left / Right)', 'Link edits both channels together; Left or Right edits one channel.', 'In Link mode every change applies to the same band of both channels. Choosing Left or Right switches to independent channels starting from the linked settings.'],
@@ -78,6 +80,16 @@ const entries = [
   ['dynamics.knee', 'Knee', 'Width of the soft transition around the threshold (dB).', '0 dB is a hard knee; wider knees start compressing gently.'],
   ['dynamics.makeup', 'Makeup gain', 'Gain added after compression (dB).', 'Use it to bring the level back up; the limiter still holds the ceiling.'],
   ['dynamics.sidechain', 'Detector high-pass', 'Keeps low frequencies from triggering the compressor (Hz); 0 is off.', 'Only the detector is filtered (12 dB per octave), never the sound. Raise it when the kick or bass makes the whole mix duck.'],
+  // De-esser
+  ['deesser.on', 'De-esser on', 'Switches the de-esser on or off; off by default.', 'It works after the EQ and before the compressor. Switching fades over 20 ms.'],
+  ['deesser.mode', 'Mode', 'Split turns down only the band; Wideband turns down everything while the band is loud.', 'Split leaves the rest of the music alone. Wideband keeps the balance of a single voice.'],
+  ['deesser.listen', 'Listen to the detector', 'Plays only the band the de-esser reacts to, to find the frequency.', 'You hear it on Processed only. It is not a setting: closing the window ends it, and exports never contain it.'],
+  ['deesser.frequency', 'Frequency', 'Centre of the band it listens to and turns down, 2–12 kHz.', 'S sounds are often between 5 and 9 kHz. Listen to the detector while you move it.'],
+  ['deesser.q', 'Q', 'Width of the band: higher Q is narrower.', 'Q from 0.5 (wide) to 4 (narrow).'],
+  ['deesser.threshold', 'Threshold', 'Level of the band (dBFS) above which it is turned down.', 'Set it so that the meter moves on S sounds only.'],
+  ['deesser.range', 'Range', 'The most it ever takes away (dB).', 'A small range keeps loud S sounds from turning into a lisp.'],
+  ['deesser.attack', 'Attack', 'How fast the cut starts (ms).', 'Short attacks catch the start of the S.'],
+  ['deesser.release', 'Release', 'How fast the cut lets go (ms).', 'Long releases also dull what follows the S.'],
   // Limiter
   ['limiter.on', 'Limiter on', 'Switches the true-peak limiter on or off.', 'With the limiter off, peaks above 0 dBFS can clip in the export.'],
   ['limiter.ceiling', 'Limiter ceiling', 'Limits peaks above the chosen ceiling (dBTP). Excessive limiting can reduce dynamics.', 'The limiter keeps true peaks (between samples, 8× detection) at or below the ceiling. −1.0 dBTP suits most streaming services; a lower ceiling adds headroom. It looks ahead 1.5 ms, so the output is slightly delayed and the original is delayed by the same amount for comparison.'],

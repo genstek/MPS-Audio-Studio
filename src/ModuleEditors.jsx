@@ -1,6 +1,6 @@
-import React from 'react';
-import { BOUNDS, COMPRESSOR_MODES, SPACE_PRESETS } from './dsp/chain-params.js';
-import { DynamicsThumbnail, LimiterThumbnail, SpaceThumbnail } from './ProcessorPreviews.jsx';
+import React, { useEffect, useState } from 'react';
+import { BOUNDS, COMPRESSOR_MODES, DE_ESSER_MODES, SPACE_PRESETS } from './dsp/chain-params.js';
+import { DeEsserThumbnail, DynamicsThumbnail, LimiterThumbnail, SpaceThumbnail } from './ProcessorPreviews.jsx';
 import { HelpTip } from './HelpTip.jsx';
 import { ParamField } from './ParamField.jsx';
 import { GainReductionMeter } from './GainReductionMeter.jsx';
@@ -83,6 +83,50 @@ export function LimiterEditor({ params, update, engine, active, latency, sampleR
       </div>
       <LiveMeters engine={engine} which="limiter" active={active} />
       <p className="fine-print">True-peak limiter (4× oversampled detection, 1.5 ms look-ahead). Latency{latency ? ` ${latency} samples (${((latency / sampleRate) * 1000).toFixed(1)} ms)` : ''}; the original is delayed by the same amount so the comparison lines up.</p>
+    </div>
+  );
+}
+
+// De-esser (#56), between EQ and compressor.
+const DE_ESSER_FIELDS = [
+  ['detectHz', 'Frequency', 'Hz', 10, true, BOUNDS.detectHz, 'deesser.frequency'],
+  ['detectQ', 'Q', '', 0.01, true, BOUNDS.detectQ, 'deesser.q'],
+  ['thresholdDb', 'Threshold', 'dB', 0.5, false, BOUNDS.deEsserThreshold, 'deesser.threshold'],
+  ['rangeDb', 'Range', 'dB', 0.5, false, BOUNDS.rangeDb, 'deesser.range'],
+  ['attackMs', 'Attack', 'ms', 0.1, false, BOUNDS.deEsserAttack, 'deesser.attack'],
+  ['releaseMs', 'Release', 'ms', 1, false, BOUNDS.deEsserRelease, 'deesser.release'],
+];
+const DE_ESSER_MODE_NAMES = { split: 'Split (the band only)', wideband: 'Wideband (everything)' };
+
+export function DeEsserEditor({ params, update, engine, active, sampleRate }) {
+  const settings = params.deEsser;
+  // Listening to the detector belongs to this open editor, not to the settings: closing the editor ends it.
+  const [listen, setListen] = useState(false);
+  useEffect(() => {
+    const target = engine.current;
+    if (!listen) return undefined;
+    target?.listenDeEsser(true);
+    return () => target?.listenDeEsser(false);
+  }, [engine, listen]);
+  return (
+    <div className="module-editor">
+      <div className="module-row">
+        <label className="toggle"><input type="checkbox" checked={settings.enabled} onChange={e => update(setField('deEsser', 'enabled', e.target.checked))} />De-esser on</label><HelpTip id="deesser.on" className="inline" />
+        <label className="select-field">Mode
+          <select value={settings.mode} onChange={e => update(setField('deEsser', 'mode', e.target.value))}>
+            {DE_ESSER_MODES.map(mode => <option key={mode} value={mode}>{DE_ESSER_MODE_NAMES[mode]}</option>)}
+          </select>
+        </label><HelpTip id="deesser.mode" className="inline" />
+        <button type="button" className="heading-button" aria-pressed={listen} disabled={!active && !listen} onClick={() => setListen(on => !on)}>Listen to the detector</button><HelpTip id="deesser.listen" className="inline" />
+        <GainReductionMeter engine={engine} which="deEsser" label="De-esser gain reduction" active={active} />
+      </div>
+      {listen && <p className="mixer-note" role="status">You hear only what the detector hears, on Processed. It ends when you switch it off or close this window, and an export never contains it.</p>}
+      <div className="transfer-graph" aria-label="De-esser cut at full range (configured)" role="img"><DeEsserThumbnail deEsser={settings} sampleRate={sampleRate} large /></div>
+      {DE_ESSER_FIELDS.map(([name, label, unit, step, log, [min, max], help]) => (
+        <ParamField key={name} label={label} unit={unit} min={min} max={max} step={step} value={settings[name]} log={log} help={help}
+          onChange={value => update(setField('deEsser', name, Math.min(max, Math.max(min, Number((Math.round(value / step) * step).toFixed(2))))), `deesser-${name}`)} />
+      ))}
+      <p className="fine-print">Placed after the EQ and before the compressor. When the band around the frequency rises above the threshold, it is held there, by no more than the range. Split turns down that band only; Wideband turns down the whole signal while the band is loud. Both channels get the same gain, set by the louder one. No latency. The curve, 1 to 20 kHz, shows the cut while the whole range is taken.</p>
     </div>
   );
 }

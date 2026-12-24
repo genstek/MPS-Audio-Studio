@@ -14,6 +14,7 @@ class ChainProcessor extends AudioWorkletProcessor {
     this.chain = createChain(processorOptions.params, sampleRate, processorOptions.channelCount);
     this.meterEvery = Math.round(METER_INTERVAL_SECONDS * sampleRate);
     this.sinceMeter = 0;
+    this.deEsserPeak = 0;
     this.compressorPeak = 0;
     this.limiterPeak = 0;
     this.sendMeters = false;
@@ -24,6 +25,7 @@ class ChainProcessor extends AudioWorkletProcessor {
       if (data.type === 'stop') { this.running = false; return; }
       // LAS-64: clear every state (reverb tail, limiter delay) when the track is removed or replaced.
       if (data.type === 'reset') { this.chain.reset(); this.output.reset(); return; }
+      if (data.type === 'listen') { this.chain.setListen(data.on); return; } // the de-esser's band alone
       if (data.type === 'meters') { this.sendMeters = data.enabled; this.output.reset(); return; }
       if (data.type !== 'params') return;
       try {
@@ -45,15 +47,17 @@ class ChainProcessor extends AudioWorkletProcessor {
     const frames = output[0].length;
     this.chain.process(inputs[0], output, frames);
     if (!this.sendMeters) return true;
-    const { compressorGainReductionDb, limiterGainReductionDb } = this.chain.meters;
+    const { deEsserGainReductionDb, compressorGainReductionDb, limiterGainReductionDb } = this.chain.meters;
+    this.deEsserPeak = Math.max(this.deEsserPeak, deEsserGainReductionDb);
     this.compressorPeak = Math.max(this.compressorPeak, compressorGainReductionDb);
     this.limiterPeak = Math.max(this.limiterPeak, limiterGainReductionDb);
     this.reading = this.output.process(output, frames) ?? this.reading;
     this.sinceMeter += frames;
     if (this.sinceMeter >= this.meterEvery) {
-      this.port.postMessage({ type: 'meters', compressorGainReductionDb: this.compressorPeak, limiterGainReductionDb: this.limiterPeak, output: this.reading });
+      this.port.postMessage({ type: 'meters', deEsserGainReductionDb: this.deEsserPeak, compressorGainReductionDb: this.compressorPeak, limiterGainReductionDb: this.limiterPeak, output: this.reading });
       this.reading = null;
       this.sinceMeter = 0;
+      this.deEsserPeak = 0;
       this.compressorPeak = 0;
       this.limiterPeak = 0;
     }

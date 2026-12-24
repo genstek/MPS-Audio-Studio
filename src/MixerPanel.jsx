@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorDialog } from './EditorDialog.jsx';
 import { ProcessorDesignPreview } from './ProcessorDesignPreview.jsx';
 import { EqEditor, EqThumbnail } from './EqEditor.jsx';
-import { CompressorEditor, LimiterEditor, SpaceEditor, spacePresetName } from './ModuleEditors.jsx';
-import { DynamicsThumbnail, LimiterThumbnail, SpaceThumbnail } from './ProcessorPreviews.jsx';
+import { CompressorEditor, DeEsserEditor, LimiterEditor, SpaceEditor, spacePresetName } from './ModuleEditors.jsx';
+import { DeEsserThumbnail, DynamicsThumbnail, LimiterThumbnail, SpaceThumbnail } from './ProcessorPreviews.jsx';
 import { changedModules } from './previews.js';
 import { ModulePresets } from './ProjectBar.jsx';
 import { HelpTip, WithHelp } from './HelpTip.jsx';
@@ -23,7 +23,7 @@ function eqCaption(eq) {
 // Editor windows (LAS-61/62): each module's editor opens on its own, cascaded from the right-hand
 // side of the viewport on first opening; afterwards it keeps the position it was given for the
 // session. Positions and stacking are view state only: they never reach the audio engine.
-const WINDOW_ORDER = ['eq', 'dynamics', 'limiter', 'space'];
+const WINDOW_ORDER = ['eq', 'dynamics', 'limiter', 'space', 'deesser'];
 // Windows open below the transport, so Play/Pause/Stop stay uncovered.
 function defaultPosition(name) {
   const index = WINDOW_ORDER.indexOf(name);
@@ -33,7 +33,7 @@ function defaultPosition(name) {
   return { x: Math.max(8, window.innerWidth - width - 16 - 36 * index), y: Math.round(Math.max(8, below + 36 * index)) };
 }
 
-// The mixer (LAS-28): the mastering chain's modules in processing order, each with a real indicator
+// The mixer (LAS-28): the mastering chain's modules, each with a real indicator
 // and an editor, plus undo/redo and saved settings. Space is the LAS-64 reverb.
 // windows / setWindows: name → { open, position, z, focusRequest }, held by the app so a project can
 // save and restore the layout (LAS-69); the highest z is the front (active) window.
@@ -107,6 +107,7 @@ export function MixerPanel({ chain, engine, track, sampleRate, listening, onList
     { name: 'Dynamics', module: 'compressor', visual: <><DynamicsThumbnail compressor={params.compressor} /><GainReductionMeter engine={engine} which="compressor" label="Compressor gain reduction" active={active} compact /></>, caption: params.compressor.enabled ? `${params.compressor.threshold} dB · ${params.compressor.ratio}:1` : 'Off', edit: 'Edit dynamics', editor: 'dynamics' },
     { name: 'Limiter', module: 'limiter', visual: <><LimiterThumbnail limiter={params.limiter} /><GainReductionMeter engine={engine} which="limiter" label="Limiter gain reduction" active={active} compact /></>, caption: params.limiter.enabled ? `Ceiling ${params.limiter.ceiling.toFixed(1)} dBTP` : 'Off', edit: 'Edit limiter', editor: 'limiter' },
     { name: 'Space', module: 'space', visual: <SpaceThumbnail space={params.space} />, caption: params.space.enabled ? `${spacePresetName(params.space) === 'custom' ? 'Custom' : spacePresetName(params.space)} · ${params.space.mix} % · ${params.space.decay} s` : 'Off', edit: 'Edit space', editor: 'space' },
+    { name: 'De-esser', module: 'deEsser', visual: <><DeEsserThumbnail deEsser={params.deEsser} sampleRate={sampleRate} /><GainReductionMeter engine={engine} which="deEsser" label="De-esser gain reduction" active={active} compact /></>, caption: params.deEsser.enabled ? `${(params.deEsser.detectHz / 1000).toFixed(1)} kHz · up to ${params.deEsser.rangeDb} dB` : 'Off', edit: 'Edit de-esser', editor: 'deesser' },
   ];
   const selectedStrip = strips.find(strip => strip.editor === selected) ?? strips[0];
   const bands = params.eq.left.filter(b => b.enabled).slice(0, 4);
@@ -157,6 +158,10 @@ export function MixerPanel({ chain, engine, track, sampleRate, listening, onList
         <ModulePresets module="space" params={params} update={update} />
         <SpaceEditor params={params} update={update} />
       </EditorDialog>
+      <EditorDialog title="De-esser" {...windowProps('deesser')} headerExtra={editorTools} toolbar={layoutChooser}>
+        <ModulePresets module="deEsser" params={params} update={update} />
+        <DeEsserEditor params={params} update={update} engine={engine} active={active} sampleRate={sampleRate} />
+      </EditorDialog>
     </section>
     {layout !== 'classic' && (
       <aside id="inspector-region" tabIndex={-1} className="part inspector panel" aria-label="Selected processor inspector" data-testid="inspector">
@@ -184,7 +189,7 @@ export function MixerPanel({ chain, engine, track, sampleRate, listening, onList
           <section aria-label="Processing chain"><h3 className="dock-title">Processing</h3>
             <ol className="chain-flow">{strips.map(strip => (
               <li key={strip.module}><button type="button" aria-pressed={params[strip.module].enabled} onClick={() => update(p => ({ ...p, [strip.module]: { ...p[strip.module], enabled: !p[strip.module].enabled } }))}>{strip.name}</button></li>))}</ol>
-            <p className="fine-print">Same switches as the strips and editors (one undo history). De-esser, tape, exciter: planned, not present.</p></section>
+            <p className="fine-print">Same switches as the strips and editors (one undo history). Tape, exciter: planned, not present.</p></section>
         </div>
         <p className="fine-print">Same settings and undo history as the strip and the editor window.</p>
       </aside>
