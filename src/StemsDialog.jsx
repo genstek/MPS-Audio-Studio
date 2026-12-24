@@ -204,9 +204,11 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
     }
     const session = engine.current.stemSession();
     const { matched, missing } = matchStems(saved.stems, session.stems());
+    const problems = [];
     for (const { loadedId, saved: entry } of matched) {
-      await applyStrip(session, loadedId, entry);
+      for (const problem of await applyStrip(session, loadedId, entry)) problems.push(`${entry.name}: ${problem}`);
     }
+    if (problems.length) setError(problems.join(' '));
     chain.replace(saved.master);
     setRecalls(count => count + 1);
     setMessage(`Recalled ${matched.length} of ${saved.stems.length} stems and the master chain.${missing.length ? ` Not loaded (no stem with the same checksum): ${missing.join(', ')}.` : ''}`);

@@ -120,3 +120,11 @@ describe('in the stem render', () => {
     expect(power(last.combined[0], rate) + power(last.combined[1], rate)).toBeGreaterThan(0.5);
   });
 });
+
+test('the last reflection at the longest pre-delay keeps the ring of its filters', () => {
+  const rate = 48000, input = new Float32Array(rate / 2);
+  input[0] = 1;
+  const run = preDelayMs => renderStemDepth([input], on({ amount: 1, preDelayMs, lowCutHz: 100 }), rate)[0];
+  const long = run(60), short = run(10), shift = 0.05 * rate;
+  for (let n = 0; n < 12000 - shift; n++) expect(long[n + shift]).toBeCloseTo(short[n], 9);
+});

@@ -190,6 +190,7 @@ export function useProject({ engine, chain, listening, listen, windows, setWindo
 
   // Relink one missing file: only the file with the saved SHA-256 is accepted.
   async function relinkFile(entry, file) {
+    let note = ''; // restored, but not all of it
     setRelink(r => ({ ...r, busy: `Checking ${file.name}…`, problem: '' }));
     try {
       const tooLarge = audioFileSizeProblem(file.size);
@@ -204,11 +205,11 @@ export function useProject({ engine, chain, listening, listen, windows, setWindo
       } else {
         const session = await engine.current.openStems();
         const id = await engine.current.addStem(file);
-        await applyStrip(session, id, entry);
+        note = (await applyStrip(session, id, entry)).join(' ');
         setStems(session.stems());
         setMissing(m => (m ? { ...m, stems: m.stems.filter(s => s.slot !== entry.slot) } : m)); // only the strip restored
       }
-      setRelink(r => ({ ...r, busy: '', problem: '' }));
+      setRelink(r => ({ ...r, busy: '', problem: note }));
     } catch (failure) {
       setRelink(r => ({ ...r, busy: '', problem: failure.message }));
     }
