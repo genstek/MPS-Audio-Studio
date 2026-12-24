@@ -10,7 +10,7 @@ export const TAPS = 24;
 export const HALF = TAPS / 2;
 const BETA = 6;
 
-function besselI0(x) {
+export function besselI0(x) {
   let sum = 1;
   let term = 1;
   for (let k = 1; k < 30; k++) {

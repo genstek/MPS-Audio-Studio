@@ -72,7 +72,7 @@ Proposed per-module parameter slices (bounds to be fixed in each issue and added
 - **toneEq** (Pultec-*inspired*, original topology): `{ lowFreq (discrete), lowBoost, lowAtten, midFreq, midGain, highFreq, highBoost, highAtten, bandwidth }`. Documented as an original design with the classic simultaneous boost+cut interaction; not a model of any Manley product.
 - **deEsser**: `{ detectHz, detectQ, thresholdDb, rangeDb, attackMs, releaseMs, mode: 'wideband'|'split', listen: boolean }`. `listen` is the sidechain audition and is a monitoring mode that must never reach export.
 - **compressor.mode**: `'transparent'|'opto'|'fet'|'bus'` plus `sidechainHpHz`. Each mode defined by documented, *measurable* differences (e.g. program-dependent release curve, attack law, detector, ratio law), characterised by `characterize:chain`. Names describe behaviour, not hardware models.
-- **saturation**: `{ driveDb, curve, mix, oversample: 2|4|8, outputDb }`; oversampled with measured alias rejection; wow/flutter/noise omitted until a later slice and **off by default** when added.
+- **saturation**: `{ enabled, curve, driveDb, mix, outputDb }`; always 4× oversampled, because a choice would change the chain's delay; measured alias rejection; wow/flutter/noise omitted until a later slice and **off by default** when added.
 - **bass / multiband**: crossover phase and latency documented; linear-phase vs minimum-phase decision recorded in an ADR before implementation.
 
 Monitoring (item 5) is a read-only consumer: worklet posts GR, momentary/short-term LUFS (BS.1770 K-weighting, same maths as `loudness.js`), true peak, and correlation at a fixed rate. It does not alter audio. Needs a streaming variant of the loudness code that is tested against the existing offline implementation on the same fixtures.
@@ -93,7 +93,7 @@ Each row is intended to be its own issue and PR. Nothing below is created yet (s
 | 7 | Dynamic EQ | 1, 4, 6 detector reuse | **Done** (item 1): chain schema v5, part of every EQ band, described and measured in [DYNAMIC_EQ.md](audio-engineering/DYNAMIC_EQ.md). No external detector |
 | 8 | Tone EQ | 1 | **Done** (item 2): chain schema v6, described and measured in [TONE_EQ.md](audio-engineering/TONE_EQ.md) |
 | 9 | Skin separation (tokens + skin switch, no DSP) | independent; before more UI-heavy slices | UI |
-| 10 | Saturation | 1, 5 | P2 (item 6) |
+| 10 | Saturation | 1, 5 | **Done** (item 6): chain schema v7, described and measured in [SATURATION.md](audio-engineering/SATURATION.md). No wow, flutter or noise. The chain's delay grew by 54 samples, the same on or off |
 | 11 | Bass enhancement / multiband (ADR first) | 1, 10 | P2 (item 7) |
 | 12 | Timeline / sequencing / batch export / metadata / export verification | 2 | P3 (item 8) |
 | 13 | Native AU/VST3 feasibility study (document only; ADR-004 context) | — | P3 (item 9) |
@@ -122,7 +122,7 @@ Recommended next implementation slice: **#1 (fixture harness)**, then **#4 (moni
 | De-esser | Speech-like synthetic: low tone + 6–8 kHz bursts | Reduction only in detect band (wideband) / only band gain (split); out-of-band null in split mode; listen mode excluded from export | ±0.5 dB; out-of-band ±0.1 dB |
 | Compressor modes | Tone bursts at several levels | Static curve; attack/release law distinct between modes (assert measurable differences, not "tone") | ±0.3 dB |
 | Monitoring | EBU Tech 3341/3342-style generated signals (self-generated, not copied recordings) | Momentary/short-term/integrated vs `loudness.js` and, where available, ffmpeg crosscheck | ±0.1 LU; TP ±0.2 dB |
-| Saturation | Sine at several fs | Harmonic levels vs curve; alias products below limit at 96/48/44.1 kHz | to be set after measuring prototype |
+| Saturation | Sine at several fs | Harmonic levels vs curve; alias products below limit at 96/48/44.1 kHz | harmonics ±0.05 dB of the curve; aliases up to 20 kHz: limits per tone and drive in SATURATION.md |
 | Export | Processed render | Re-read WAV equals render quantised; 16-bit dither only at final stage; ceiling holds | ≤ 1 LSB; ceiling +0.2 dBTP |
 | Soak | Any | Repeated load/unload ×20, seek/stop, param sweeps: no throw, no growth in AudioContext/node count, finite output | binary |
 

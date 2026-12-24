@@ -39,7 +39,7 @@ describe('offline stem master', () => {
     // A master chain with latency keeps the combined output aligned with the stems too.
     const mastered = renderStemMix({ stems: [stem('a', [impulse(frames, 5000)])], master: heavy() });
     expect(peakAt(mastered.combined[0])).toBe(5000);
-    expect(mastered.latency).toBe(77);
+    expect(mastered.latency).toBe(131);
   });
 
   test('mute and solo route like the live session; offsets are exact; the length is the longest stem', () => {

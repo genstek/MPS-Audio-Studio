@@ -57,7 +57,12 @@ function toneEq() {
   return validateChain({ ...defaultChain(), toneEq: { enabled: true, lowHz: 60, lowBoostDb: 6, lowCutDb: 4, midHz: 2500, midDb: 2, airHz: 10000, airDb: 5 } });
 }
 
+// #56: the asymmetric saturation, driven hard and mixed.
+function saturation() {
+  return validateChain({ ...defaultChain(), saturation: { enabled: true, curve: 'asymmetric', driveDb: 12, mix: 80, outputDb: 4 } });
+}
+
 export const PRESETS = {
   bypass: bypass(), default: defaultChain(), master: master(), independent: independent(), space: space(),
-  opto: compressorMode('opto'), fet: compressorMode('fet'), bus: compressorMode('bus'), deEsser: deEsser(), dynamicEq: dynamicEq(), toneEq: toneEq(),
+  opto: compressorMode('opto'), fet: compressorMode('fet'), bus: compressorMode('bus'), deEsser: deEsser(), dynamicEq: dynamicEq(), toneEq: toneEq(), saturation: saturation(),
 };

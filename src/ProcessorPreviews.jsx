@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BOUNDS } from './dsp/chain-params.js';
+import { asymmetryOf, saturationCurve } from './dsp/saturation.js';
 import { toneResponse } from './dsp/tone-eq.js';
 import { compressorOutputDb, deEsserGainDb, limiterOutputDb } from './previews.js';
 
@@ -140,6 +141,21 @@ export function ToneThumbnail({ toneEq, sampleRate = 48000, large = false }) {
   return (
     <svg className={`tone-thumbnail${toneEq.enabled ? '' : ' is-bypassed'}`} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" preserveAspectRatio="none">
       <line className="preview-unity" x1={0} x2={width} y1={y(0)} y2={y(0)} />
+      <path className="preview-line" d={path} />
+    </svg>
+  );
+}
+
+// Saturation: a sample's value in → out, −1 to 1 both ways; the dashed line is the sound unchanged.
+export function SaturationThumbnail({ saturation, large = false }) {
+  const [driveDb, mix, outputDb, asymmetry] = useEased([saturation.driveDb, saturation.mix, saturation.outputDb, asymmetryOf(saturation.curve)]);
+  const curve = saturationCurve({ driveDb, mix, outputDb }, asymmetry);
+  const width = large ? 320 : W, height = large ? 220 : H;
+  const y = value => height / 2 - Math.max(-1, Math.min(1, value)) * (height / 2 - 4);
+  const path = Array.from({ length: 97 }, (_, i) => { const x = i / 48 - 1; return `${i ? 'L' : 'M'}${((i / 96) * width).toFixed(1)},${y(saturation.enabled ? curve(x) : x).toFixed(1)}`; }).join('');
+  return (
+    <svg className={`saturation-thumbnail${saturation.enabled ? '' : ' is-bypassed'}`} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" preserveAspectRatio="none">
+      <line className="preview-unity" x1={0} x2={width} y1={y(-1)} y2={y(1)} />
       <path className="preview-line" d={path} />
     </svg>
   );

@@ -22,8 +22,8 @@ function correlation(a, b) {
 }
 
 // Lag (in samples, −max…max) at which the output best matches the input, over the first
-// `window` samples. ±200 covers the chain's latency (77–155 samples) if it were not compensated.
-export function alignmentLag(input, output, { max = 200, window = 72000 } = {}) {
+// `window` samples. ±260 covers the chain's latency (131–209 samples) if it were not compensated.
+export function alignmentLag(input, output, { max = 260, window = 72000 } = {}) {
   const end = Math.min(input.length, window);
   let best = 0, bestValue = -Infinity;
   for (let lag = -max; lag <= max; lag++) {

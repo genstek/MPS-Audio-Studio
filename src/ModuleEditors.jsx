@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { BOUNDS, COMPRESSOR_MODES, DE_ESSER_MODES, SPACE_PRESETS } from './dsp/chain-params.js';
-import { DeEsserThumbnail, DynamicsThumbnail, LimiterThumbnail, SpaceThumbnail, ToneThumbnail } from './ProcessorPreviews.jsx';
+import { BOUNDS, COMPRESSOR_MODES, DE_ESSER_MODES, SATURATION_CURVES, SPACE_PRESETS } from './dsp/chain-params.js';
+import { DeEsserThumbnail, DynamicsThumbnail, LimiterThumbnail, SaturationThumbnail, SpaceThumbnail, ToneThumbnail } from './ProcessorPreviews.jsx';
 import { HelpTip } from './HelpTip.jsx';
 import { ParamField } from './ParamField.jsx';
 import { GainReductionMeter } from './GainReductionMeter.jsx';
@@ -155,6 +155,36 @@ export function ToneEqEditor({ params, update, sampleRate }) {
           onChange={value => update(setField('toneEq', name, Math.min(max, Math.max(min, Number((Math.round(value / step) * step).toFixed(2))))), `tone-${name}`)} />
       ))}
       <p className="fine-print">Broad curves after the EQ and before the de-esser, the same for both channels. Low cut reaches higher than Low boost, so using both lifts the lowest notes and clears the range just above them. The curve runs from 20 Hz to 20 kHz, 15 dB up and down. No latency. An original design, not a model of any device.</p>
+    </div>
+  );
+}
+
+// Saturation (#56), after the compressor.
+const SATURATION_FIELDS = [
+  ['driveDb', 'Drive', 'dB', 0.5, BOUNDS.saturationDrive, 'saturation.drive'],
+  ['mix', 'Mix (saturated)', '%', 1, BOUNDS.mix, 'saturation.mix'],
+  ['outputDb', 'Output', 'dB', 0.5, BOUNDS.saturationOutput, 'saturation.output'],
+];
+const SATURATION_CURVE_NAMES = { symmetric: 'Symmetric (odd harmonics)', asymmetric: 'Asymmetric (odd and even)' };
+
+export function SaturationEditor({ params, update }) {
+  const settings = params.saturation;
+  return (
+    <div className="module-editor">
+      <div className="module-row">
+        <label className="toggle"><input type="checkbox" checked={settings.enabled} onChange={e => update(setField('saturation', 'enabled', e.target.checked))} />Saturation on</label><HelpTip id="saturation.on" className="inline" />
+        <label className="select-field">Curve
+          <select value={settings.curve} onChange={e => update(setField('saturation', 'curve', e.target.value))}>
+            {SATURATION_CURVES.map(curve => <option key={curve} value={curve}>{SATURATION_CURVE_NAMES[curve]}</option>)}
+          </select>
+        </label><HelpTip id="saturation.curve" className="inline" />
+      </div>
+      <div className="transfer-graph" aria-label="Saturation curve (configured)" role="img"><SaturationThumbnail saturation={settings} large /></div>
+      {SATURATION_FIELDS.map(([name, label, unit, step, [min, max], help]) => (
+        <ParamField key={name} label={label} unit={unit} min={min} max={max} step={step} value={settings[name]} help={help}
+          onChange={value => update(setField('saturation', name, Math.min(max, Math.max(min, Number((Math.round(value / step) * step).toFixed(2))))), `saturation-${name}`)} />
+      ))}
+      <p className="fine-print">Placed after the compressor and before Space. The curve rounds off loud sound, which adds harmonics; quiet sound keeps its level, so more drive makes loud parts lower and Output brings them back. The curve shows a sample going in, left to right, and coming out, bottom to top. Computed at 4 times the sample rate. Its delay is the same on or off and is compensated in exports. No wow, flutter or noise, and not a model of any device.</p>
     </div>
   );
 }
