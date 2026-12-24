@@ -23,7 +23,7 @@ Verified by reading source and running `npm ci`, `npm run lint`, `npm run test:u
 
 Not present: dynamic EQ, analog tone EQ, de-esser, compressor modes/sidechain filter, tape/saturation, bass enhancement, multiband, stereo width/M-S processor, real-time GR *history* or live LUFS meters (only offline analysis values), timeline/sequencing/batch export/metadata, skin system.
 
-Documentation drift to correct (separate small PR): `docs/SCRUM-6_AUDIT.md` still says EQ/dynamics/export/persistence are "not implemented in the modern app", and `docs/DSP_SPEC.md` mentions a 10-band graphic EQ; both are stale versus the code above.
+Documentation drift, corrected: `docs/SCRUM-6_AUDIT.md` is marked as a historical record, and `docs/DSP_SPEC.md` describes the 24-band EQ and its Graphic view.
 
 ## 2. Gate 0 — stability audit before new DSP
 

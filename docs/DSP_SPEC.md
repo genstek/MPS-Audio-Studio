@@ -4,7 +4,7 @@
 Internal float32 or float64 DSP; avoid unnecessary resampling. Device sample rates 44.1/48/96 kHz; high-quality SRC only where required. Deterministic offline render from the same parameter snapshot and equivalent processing algorithms.
 
 ## EQ
-10-band graphic EQ plus parametric bands with bell, low/high shelf, high/low pass. Frequency 20 Hz to min(20k, 0.45*sampleRate); gain ±18 dB; Q 0.2–12 (validate filter stability); smoothed parameter changes to prevent zipper noise. UI curve must reflect actual transfer function, not a Gaussian approximation.
+24 parametric bands per channel (bell, low/high shelf, high/low pass), linked or independent for left and right. The **Graphic** view is not a second EQ: it sets up the first ten of these bands as octave-spaced bells (31.5 Hz to 16 kHz, ±12 dB) after the user asks for it. Frequency 20 Hz to min(20k, 0.45*sampleRate); gain ±18 dB; Q 0.2–12 (validate filter stability); smoothed parameter changes to prevent zipper noise. UI curve must reflect actual transfer function, not a Gaussian approximation.
 
 ## Compressor
 Threshold -60..0 dBFS, ratio 1:1..20:1, attack 0.1..200 ms, release 10..2000 ms, knee 0..24 dB, makeup -12..+24 dB, optional stereo link. Accurate gain reduction metering; characterize detector (peak/RMS), time constants and latency.

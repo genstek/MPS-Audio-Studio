@@ -1,5 +1,7 @@
 # SCRUM-6 repository audit
 
+> **Historical record.** This describes the repository on 2026-10-19 and is kept as written. The app has since gained the parts it lists as not implemented: seek and waveform, mixer, EQ, compressor, reverb, limiter, measured loudness and true peak, reference comparison, export and project files. For what exists now, see section 1 of [MASTERING_DSP_EXPANSION.md](MASTERING_DSP_EXPANSION.md) and [DSP_SPEC.md](DSP_SPEC.md).
+
 Date: 2026-10-19. Task: [SCRUM-6](https://genstek69.atlassian.net/browse/SCRUM-6). Parent: [SCRUM-5](https://genstek69.atlassian.net/browse/SCRUM-5).
 
 ## Baselines and inventory
