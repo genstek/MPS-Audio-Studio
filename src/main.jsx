@@ -339,11 +339,11 @@ function App() {
       </div>
 
       <MixerPanel layout={layout} skin={processorSkin} onSkin={setProcessorSkin} windows={windows} setWindows={setWindows} chain={chain} engine={engine} track={track} sampleRate={track ? track.sampleRate : 48000} listening={listening} onListen={listen} tools={<WithHelp id="mixer.stems"><StemsDialog engine={engine} store={stemStore} chain={chain} listening={listening} onListen={listen} onStemsPlay={monitorStarted} keepPlayingOnClose={layout !== 'classic'} masterLevel={{ value: masterDb, onChange: changeMaster }} /></WithHelp>} />
-      <AlbumDialog open={albumOpen} onClose={() => setAlbumOpen(false)} params={chain.params} />
       <HelpView />
       <NewProjectDialog open={project.newOpen} onCreate={project.create} onCancel={project.cancelNew} />
       <UnsavedDialog prompt={project.prompt} onChoose={project.answer} />
       <RelinkDialog missing={project.missing} open={project.relink.open} busy={project.relink.busy} problem={project.relink.problem} onRelink={project.relinkFile} onClose={project.closeRelink} />
+      <AlbumDialog open={albumOpen} onClose={() => setAlbumOpen(false)} params={chain.params} />
       <footer><span className="connection">LOCAL / WEB AUDIO</span><span>Playback, processing, analysis and WAV export run on this device.</span><DevAgentsDialog /></footer>
     </main>
   );
