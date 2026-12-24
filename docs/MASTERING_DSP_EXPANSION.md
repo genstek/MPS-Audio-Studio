@@ -96,7 +96,7 @@ Each row is intended to be its own issue and PR. Nothing below is created yet (s
 | 10 | Saturation | 1, 5 | P2 (item 6) |
 | 11 | Bass enhancement / multiband (ADR first) | 1, 10 | P2 (item 7) |
 | 12 | Timeline / sequencing / batch export / metadata / export verification | 2 | P3 (item 8) |
-| 13 | Native AU/VST3 feasibility study (document only; ADR-004 context) | — | P3 (item 9) |
+| 13 | Native AU/VST3 feasibility study (document only; ADR-004 context) | — | **Done** (item 9): [NATIVE_PLUGIN_HOSTING.md](research/NATIVE_PLUGIN_HOSTING.md). Study only, no plugin support |
 
 Recommended next implementation slice: **#1 (fixture harness)**, then **#4 (monitoring bus)**. Rationale: every later module's acceptance criteria are numeric assertions on these fixtures, and the meters make gain-reduction visible for all dynamics work without changing audio.
 
