@@ -92,4 +92,4 @@ export const FIXTURES = {
 // Fixtures that are broadband at every moment, so input/output alignment can be measured by
 // correlation. (A sweep is narrowband at each instant: EQ group delay legitimately shifts it.)
 export const BROADBAND = new Set(['impulse-mono', 'transients', 'programme', 'programme-hot']);
-export const FIXTURE_RATES = [44100, 48000];
+export const FIXTURE_RATES = [44100, 48000, 96000];

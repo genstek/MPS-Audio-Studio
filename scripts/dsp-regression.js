@@ -1,5 +1,5 @@
-// LAS-29 DSP regression harness. Runs every synthetic fixture through every preset at 44.1 and
-// 48 kHz, checks each render independently (clipping, NaN/Inf, length/channels, timing, channel
+// LAS-29 DSP regression harness. Runs every synthetic fixture through every preset at 44.1,
+// 48 and 96 kHz, checks each render independently (clipping, NaN/Inf, length/channels, timing, channel
 // mapping, bypass identity, true-peak ceiling) and compares with tests/golden/dsp-golden.json.
 //
 //   node scripts/dsp-regression.js [--out <folder>] [--ffmpeg]
