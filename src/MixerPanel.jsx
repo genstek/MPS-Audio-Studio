@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EditorDialog } from './EditorDialog.jsx';
+import { hasDials } from './processor-skins.js';
 import { ProcessorDesignPreview } from './ProcessorDesignPreview.jsx';
 import { EqEditor, EqThumbnail } from './EqEditor.jsx';
 import { CompressorEditor, DeEsserEditor, LimiterEditor, SpaceEditor, spacePresetName } from './ModuleEditors.jsx';
@@ -148,11 +149,11 @@ export function MixerPanel({ chain, engine, track, sampleRate, listening, onList
       </EditorDialog>
       <EditorDialog title="Dynamics" {...windowProps('dynamics')} headerExtra={editorTools} toolbar={layoutChooser}>
         <ModulePresets module="compressor" params={params} update={update} />
-        <CompressorEditor params={params} update={update} engine={engine} active={active} hardware />
+        <CompressorEditor params={params} update={update} engine={engine} active={active} hardware={hasDials(skin)} />
       </EditorDialog>
       <EditorDialog title="Limiter" {...windowProps('limiter')} headerExtra={editorTools} toolbar={layoutChooser}>
         <ModulePresets module="limiter" params={params} update={update} />
-        <LimiterEditor params={params} update={update} engine={engine} active={active} latency={track ? engine.current?.latency() : 0} sampleRate={sampleRate} hardware />
+        <LimiterEditor params={params} update={update} engine={engine} active={active} latency={track ? engine.current?.latency() : 0} sampleRate={sampleRate} hardware={hasDials(skin)} />
       </EditorDialog>
       <EditorDialog title="Space" {...windowProps('space')} headerExtra={editorTools} toolbar={layoutChooser}>
         <ModulePresets module="space" params={params} update={update} />

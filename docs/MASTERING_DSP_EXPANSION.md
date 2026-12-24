@@ -92,7 +92,7 @@ Each row is intended to be its own issue and PR. Nothing below is created yet (s
 | 6 | De-esser | 1, 4 | **Done** (item 3): chain schema v4, described and measured in [DE_ESSER.md](audio-engineering/DE_ESSER.md). `listen` is not a setting but a switch of the live node, so no file or export can carry it |
 | 7 | Dynamic EQ | 1, 4, 6 detector reuse | P1 (item 1) |
 | 8 | Tone EQ | 1 | P1 (item 2) |
-| 9 | Skin separation (tokens + skin switch, no DSP) | independent; before more UI-heavy slices | UI |
+| 9 | Skin separation (tokens + skin switch, no DSP) | independent; before more UI-heavy slices | **Done**: registry and stored choice in `src/processor-skins.js`, CSS tokens in `src/processor-design.css`, see §9 |
 | 10 | Saturation | 1, 5 | P2 (item 6) |
 | 11 | Bass enhancement / multiband (ADR first) | 1, 10 | P2 (item 7) |
 | 12 | Timeline / sequencing / batch export / metadata / export verification | 2 | P3 (item 8) |
@@ -145,7 +145,8 @@ Commands run on the PR branch (Linux CI sandbox):
 
 - Parameters (the schema) are the only thing DSP reads. Skins consume parameters through the same React state; they never hold audio logic or private copies of values.
 - Proposed seam: components take `params` and `onChange(path, value)`; skin = CSS tokens + optional layout/knob-rendering components selected by a `skin` UI preference stored **outside** the chain schema (so presets and projects are skin-independent).
-- Skins planned: Modern Graph (current), Analog Rack, Neo Tuskan — original artwork only; no third-party logos or lookalike trade dress.
+- Skins: Graphite rack (the analog rack, default), Warm console, Modern graph and Neo Tuskan. Original drawings in CSS only: no images, third-party logos or lookalike trade dress. To add one, add a row to `SKINS` and a block of tokens; `tests/e2e/processor-skins.spec.js` then checks it for contrast, fit and unchanged settings.
+- The choice is stored in the browser (`mps.processorSkin`), apart from settings, presets, projects and exports.
 - Preserve: independent movable processor windows (`EditorDialog.jsx`), visible Master Level, responsive matrix (`LAS51-*` specs), isolated tooltips (`HelpTip.jsx`), independent Undo/Redo, keyboard access.
 
 ## 10. Risks
