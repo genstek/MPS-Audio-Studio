@@ -20,7 +20,7 @@ describe('schema', () => {
   test('files without automation load as off and empty; curve defaults to linear; the copy is clean', () => {
     expect(validateAutomation(undefined)).toEqual(defaultAutomation());
     const input = { pan: { enabled: true, points: [{ time: 1, value: 0.5, extra: 1 }] } };
-    expect(validateAutomation(input)).toEqual({ pan: { enabled: true, points: [{ time: 1, value: 0.5, curve: 'linear' }] }, width: { enabled: false, points: [] }, autoPan: null });
+    expect(validateAutomation(input)).toEqual({ pan: { enabled: true, points: [{ time: 1, value: 0.5, curve: 'linear' }] }, width: { enabled: false, points: [] }, send: { enabled: false, points: [] }, autoPan: null });
     expect(input.pan.points[0].extra).toBe(1);
   });
 
@@ -195,7 +195,7 @@ describe('files', () => {
     const calls = [];
     const session = new Proxy({}, { get: (_, name) => (...args) => { calls.push([name, ...args]); } });
     await applyStrip(session, 7, { ...strip, chain: strip.params, automation });
-    expect(calls.map(c => c[0]).sort()).toEqual(['setAutomation', 'setChain', 'setGain', 'setMute', 'setOffset', 'setPan', 'setSolo', 'setTrackId', 'setWidth']);
+    expect(calls.map(c => c[0]).sort()).toEqual(['setAutomation', 'setChain', 'setDelay', 'setGain', 'setMute', 'setOffset', 'setPan', 'setSolo', 'setTrackId', 'setWidth']);
     expect(calls.find(c => c[0] === 'setAutomation')).toEqual(['setAutomation', 7, automation]);
     calls.length = 0;
     await applyStrip(session, 7, { ...strip, trackId: null });

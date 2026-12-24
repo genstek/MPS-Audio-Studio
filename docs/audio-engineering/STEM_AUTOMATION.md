@@ -4,7 +4,7 @@ Path unchanged: `source → own chain → trim → WIDTH → pan → gate → me
 
 ## Data
 
-Each stem holds `automation: { pan, width }`; a lane is `{ enabled, points: [{ time, value, curve }] }`.
+Each stem holds `automation: { pan, width, send }` (`send` feeds the [stem delay](STEM_DELAY.md)); a lane is `{ enabled, points: [{ time, value, curve }] }`.
 
 - `time` is **session time in seconds**, not time inside the stem. Moving a stem's offset does not move its automation, and a sample-rate conversion cannot shift it.
 - `value`: pan −1…+1, width 0…2 (1 = unchanged). `curve`: `linear` or `hold`, up to the next point.
@@ -59,4 +59,4 @@ A repeated smooth move over one time range: start, seconds per cycle, repeats (h
 - **Phase** is a function of session time only: a seek, a pause or a reopened project finds the same place in the wave.
 - **Convert to points** writes the same line as points and switches Auto Pan off, as one undo step. The two renders differ by less than 10⁻³ of full scale.
 - Right – left – right in one pass: one cycle with phase 90°.
-- It moves the sound and never repeats it; the delay is a separate feature (LAS-259).
+- It moves the sound and never repeats it; for echoes see [STEM_DELAY.md](STEM_DELAY.md).

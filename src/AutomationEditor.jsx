@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AUTO_PAN_LIMITS, autoPanEnd, DEFAULT_AUTO_PAN, LANES, panBreakpoints, STEP_SECONDS, valueAt } from './dsp/stem-automation.js';
+import { DELAY_LIMITS, delayTailSeconds } from './dsp/stem-delay.js';
 import { addPoint, applyTake, autoPanToPoints, copyRange, createTake, deletePoint, extendStroke, laneValue, movePoint, pasteAt, replaceRange } from './automation-edit.js';
 
 // Pan and Width automation of one stem on a timeline (LAS-257). The lane shown is the session's own
@@ -18,10 +19,15 @@ const percent = value => Math.round(value * 100);
 const describe = {
   pan: value => (percent(value) === 0 ? 'centre' : `${Math.abs(percent(value))} % ${value < 0 ? 'left' : 'right'}`),
   width: value => `${percent(value)} %${value === 0 ? ' (mono)' : percent(value) === 100 ? ' (unchanged)' : ''}`,
+  send: value => `${percent(value)} %`,
 };
+const SCALE = { pan: ['R', 'C', 'L'], width: ['200 %', '100 %', '0 %'], send: ['100 %', '50 %', '0 %'] };
+const VALUE_LABEL = { pan: 'Pan (%, left is negative)', width: 'Width (%)', send: 'Send (%)' };
+const settingOf = (stem, lane) => (lane === 'pan' ? stem.pan : lane === 'width' ? stem.width.width : stem.delay.send);
+const PHRASE_EDGE = 0.02; // seconds a send takes to open and close around a phrase
 const seconds = value => `${value.toFixed(3)} s`;
 // What one undo step of a lane holds.
-const snapshot = (automation, lane) => (lane === 'pan' ? { points: automation.pan.points, autoPan: automation.autoPan } : { points: automation.width.points });
+const snapshot = (automation, lane) => (lane === 'pan' ? { points: automation.pan.points, autoPan: automation.autoPan } : { points: automation[lane].points });
 
 // A number applied on Enter or when the field is left; Escape or something that is no number restores it.
 function NumberField({ label, value, step, min, max, disabled, onCommit }) {
@@ -61,8 +67,9 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
   const { min, max, neutral, label } = LANES[lane];
   const { points: saved, enabled } = stem.automation[lane];
   const points = draft ?? saved;
-  const applies = lane === 'pan' || stem.widthApplies;
-  const fallback = lane === 'pan' ? stem.pan : stem.width.width;
+  const applies = lane !== 'width' || stem.widthApplies;
+  const fallback = settingOf(stem, lane);
+  const { delay } = stem;
   const mode = enabled ? tool : 'manual';
   const end = Math.max(duration, saved.at(-1)?.time ?? 0, 1);
   const shown = view ?? { from: 0, to: end };
@@ -88,6 +95,23 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
     if (JSON.stringify({ ...before, points: next, ...more }) === JSON.stringify(before)) return;
     const starts = !before.points.length && next.length > 0;
     if (write(target, name, { points: next, enabled: target.automation[name].enabled || starts, ...more })) history.record(`${target.trackId}:${name}`, before, snapshot(store.getStems().find(s => s.id === target.id).automation, name));
+  }
+  // The delay's own settings (LAS-259). They are strip settings, like gain, not steps of the undo.
+  async function setDelay(patch) {
+    setProblem('');
+    try {
+      await store.session().setDelay(stem.id, patch);
+    } catch (failure) {
+      setProblem(failure.message);
+    }
+    store.refresh();
+  }
+  // Only the selected phrase feeds the delay; the send is closed before and after it.
+  function sendOnlyRange() {
+    const { from, to } = range;
+    const phrase = [[from, 0], [from + PHRASE_EDGE, 1], [to, 1], [to + PHRASE_EDGE, 0]].map(([time, value]) => ({ time, value, curve: 'linear' }));
+    setSelected(null);
+    edit(phrase, stem, 'send', { enabled: true });
   }
   const setAutoPan = patch => edit(saved, stem, 'pan', { autoPan: { ...autoPan, ...patch } });
   function step(direction) {
@@ -119,7 +143,7 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
     const position = session.playing() ? session.position() : current.last;
     const samples = current.recorder.finish(Math.max(position, current.last));
     session.release(current.id, current.lane);
-    edit(applyTake(target.automation[current.lane].points, samples, current.lane, current.lane === 'pan' ? target.pan : target.width.width), target, current.lane);
+    edit(applyTake(target.automation[current.lane].points, samples, current.lane, settingOf(target, current.lane)), target, current.lane);
   }
   function gesture(value) {
     const session = latest.current.session();
@@ -292,10 +316,11 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
       <p className="fine-print">{MODES.find(([name]) => name === mode)[2]}</p>
       {!applies && <p className="fine-print">This is a mono file. It has no side signal, so width has nothing to change; use Pan, or a stereo version of the stem.</p>}
       {lane === 'width' && applies && !stem.width.enabled && <p className="automation-note">Width is off for this stem, so its automation is not heard or exported. <button type="button" onClick={() => store.act('setWidth', stem.id, { enabled: true })}>Turn width on</button></p>}
+      {lane === 'send' && !delay.enabled && <p className="automation-note">The delay is off for this stem, so its send does nothing. <button type="button" onClick={() => setDelay({ enabled: true })}>Turn delay on</button></p>}
       {problem && <p className="account-error" role="alert">{problem}</p>}
 
       <div className="automation-graph-frame">
-        <span className="automation-scale" aria-hidden="true"><span>{lane === 'pan' ? 'R' : '200 %'}</span><span>{lane === 'pan' ? 'C' : '100 %'}</span><span>{lane === 'pan' ? 'L' : '0 %'}</span></span>
+        <span className="automation-scale" aria-hidden="true">{SCALE[lane].map(text => <span key={text}>{text}</span>)}</span>
         {/* The graph itself takes the keyboard (select, nudge, delete); the fields below do the same with numbers. */}
         <svg ref={graph} className={`automation-graph is-${mode}`} tabIndex={applies ? 0 : -1} role="group" aria-roledescription="automation graph"
           aria-label={`${label} automation of ${stem.name}: ${points.length} point${points.length === 1 ? '' : 's'}. Left and right arrows select a point, Shift and arrows move it, Delete removes it.`}
@@ -334,7 +359,7 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
       <fieldset className="automation-row" disabled={!applies}>
         <legend>Point {point ? `${selected + 1} of ${points.length}` : `(none selected, ${points.length} in the lane)`}</legend>
         <NumberField key={`t${selected}`} label="Time (s)" step="0.001" min={0} max={end} disabled={!point} value={point ? Number(point.time.toFixed(3)) : ''} onCommit={time => edit(movePoint(saved, selected, { time }, lane))} />
-        <NumberField key={`v${selected}`} label={lane === 'pan' ? 'Pan (%, left is negative)' : 'Width (%)'} step="1" min={min * 100} max={max * 100} disabled={!point} value={point ? Number((point.value * 100).toFixed(1)) : ''} onCommit={value => edit(movePoint(saved, selected, { value: value / 100 }, lane))} />
+        <NumberField key={`v${selected}`} label={VALUE_LABEL[lane]} step="1" min={min * 100} max={max * 100} disabled={!point} value={point ? Number((point.value * 100).toFixed(1)) : ''} onCommit={value => edit(movePoint(saved, selected, { value: value / 100 }, lane))} />
         <label>To the next point
           <select disabled={!point} value={point?.curve ?? 'linear'} onChange={event => edit(movePoint(saved, selected, { curve: event.target.value }, lane))}><option value="linear">Linear</option><option value="hold">Hold, then jump</option></select>
         </label>
@@ -354,6 +379,29 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
           <button type="button" disabled={!points.length} onClick={() => { setSelected(null); edit(range ? replaceRange(saved, range.from, range.to, [], fallback) : []); }}>{range ? 'Clear range' : 'Clear lane'}</button>
         </span>
       </fieldset>
+      {lane === 'send' && (
+        <fieldset className="automation-row">
+          <legend>Delay ({delay.enabled ? 'on' : 'off'})</legend>
+          <span className="automation-buttons">
+            <button type="button" aria-pressed={delay.enabled} onClick={() => setDelay({ enabled: !delay.enabled })}>Delay {delay.enabled ? 'on' : 'off'}</button>
+            <button type="button" disabled={!range || range.to - range.from < 2 * PHRASE_EDGE} onClick={sendOnlyRange}>Send only the time range</button>
+          </span>
+          <label>Echoes
+            <select value={delay.mode} onChange={event => setDelay({ mode: event.target.value })}><option value="pingpong">Ping-pong (side to side)</option><option value="stereo">Stereo (each side its own)</option></select>
+          </label>
+          <label>First echo
+            <select value={delay.first} disabled={delay.mode !== 'pingpong'} onChange={event => setDelay({ first: event.target.value })}><option value="left">Left</option><option value="right">Right</option></select>
+          </label>
+          <NumberField label="Left (ms)" step="5" min={DELAY_LIMITS.leftMs[0]} max={DELAY_LIMITS.leftMs[1]} value={delay.leftMs} onCommit={leftMs => setDelay({ leftMs })} />
+          <NumberField label="Right (ms)" step="5" min={DELAY_LIMITS.rightMs[0]} max={DELAY_LIMITS.rightMs[1]} value={delay.rightMs} onCommit={rightMs => setDelay({ rightMs })} />
+          <NumberField label="Feedback (%)" step="5" min={0} max={DELAY_LIMITS.feedback[1] * 100} value={percent(delay.feedback)} onCommit={feedback => setDelay({ feedback: feedback / 100 })} />
+          <NumberField label="Echo level (dB)" step="1" min={DELAY_LIMITS.wetDb[0]} max={DELAY_LIMITS.wetDb[1]} value={delay.wetDb} onCommit={wetDb => setDelay({ wetDb })} />
+          <NumberField label="Send without points (%)" step="5" min={0} max={100} value={percent(delay.send)} onCommit={send => setDelay({ send: send / 100 })} />
+          <NumberField label="Low cut (Hz)" step="10" min={DELAY_LIMITS.lowCutHz[0]} max={DELAY_LIMITS.lowCutHz[1]} value={delay.lowCutHz} onCommit={lowCutHz => setDelay({ lowCutHz })} />
+          <NumberField label="High cut (Hz)" step="100" min={DELAY_LIMITS.highCutHz[0]} max={DELAY_LIMITS.highCutHz[1]} value={delay.highCutHz} onCommit={highCutHz => setDelay({ highCutHz })} />
+          <p className="fine-print">The stem itself stays where it is; only echoes are added. They fade for up to {delayTailSeconds({ ...delay, enabled: true }).toFixed(1)} s, and an export runs on until they are gone. Seek, pause and stop end them. If a file holds several voices, they all echo together: the delay cannot pick one out.</p>
+        </fieldset>
+      )}
       {autoPan && (
         <fieldset className="automation-row">
           <legend>Auto Pan ({autoPan.enabled ? `on, ${seconds(autoPan.from)} – ${seconds(autoPanEnd(autoPan))}` : 'off'})</legend>

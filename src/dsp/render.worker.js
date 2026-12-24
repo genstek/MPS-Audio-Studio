@@ -5,6 +5,7 @@ import { analyze } from './analysis.js';
 import { proposeChain } from '../proposal.js';
 import { ComparisonError } from '../reference-comparison.js';
 import { renderStemMix, StemRenderError, unifyRates } from './stem-render.js';
+import { StemDelayError } from './stem-delay.js';
 import { StemAutomationError } from './stem-automation.js';
 import { measureLoudness } from './loudness.js';
 import { truePeak } from './true-peak.js';
@@ -134,7 +135,7 @@ self.onmessage = async ({ data: { mode, file, params, bitDepth = 24, segment, re
     };
     self.postMessage({ type: 'done', report, bytes }, [bytes]);
   } catch (error) {
-    const known = error instanceof WavDecodeError || error instanceof ChainParamsError || error instanceof ComparisonError || error instanceof StemRenderError || error instanceof ResampleError || error instanceof StemAutomationError;
+    const known = error instanceof WavDecodeError || error instanceof ChainParamsError || error instanceof ComparisonError || error instanceof StemRenderError || error instanceof ResampleError || error instanceof StemAutomationError || error instanceof StemDelayError;
     self.postMessage({ type: 'error', message: known ? error.message : 'Rendering failed unexpectedly. Try again.' });
   }
 };
@@ -170,5 +171,5 @@ async function renderStems(list, master, bitDepth, masterOnly) {
     return name;
   };
   const files = [describe('stem-master.wav', mix.combined), ...mix.strips.map((strip, i) => describe(uniqueName(strip.name.replace(/\.wav$/i, ''), i), strip.channels, strip.stereo))];
-  self.postMessage({ type: 'done', report: { channelStability: scanExport(files[0].bytes), files: files.map(({ bytes, ...rest }) => ({ ...rest, bytes: bytes.byteLength })), silent: mix.silent, converted, latencyCompensatedSamples: mix.latency }, bytes: files.map(f => f.bytes) }, files.map(f => f.bytes));
+  self.postMessage({ type: 'done', report: { channelStability: scanExport(files[0].bytes), files: files.map(({ bytes, ...rest }) => ({ ...rest, bytes: bytes.byteLength })), silent: mix.silent, converted, echoTailSeconds: mix.tailFrames / mix.sampleRate, latencyCompensatedSamples: mix.latency }, bytes: files.map(f => f.bytes) }, files.map(f => f.bytes));
 }

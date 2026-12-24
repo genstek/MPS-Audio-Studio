@@ -77,3 +77,40 @@ test('track IDs are unique and move with a recall', () => {
   session.setTrackId(second, a);
   expect(session.stems().map(s => [s.id, s.trackId])).toEqual([[id, b], [second, a]]);
 });
+
+test('LAS-259: the delay is made only when switched on; seek, pause and a new start clear it, the natural end does not', async () => {
+  const made = [];
+  const context = { currentTime: 10, sampleRate: 48000 };
+  const createDelay = async (_, settings) => { const delay = { node: new Node(), sent: [settings], cleared: [], setSettings(next) { this.sent.push(next); }, clear(time) { this.cleared.push(time); } }; made.push(delay); return delay; };
+  const session = createStemSession(context, { inputs: [new Node()] }, { createDelay });
+  const id = session.add({ duration: 4, numberOfChannels: 1 }, { name: 'back.wav', sampleRate: 48000, channels: 1 });
+  await session.setDelay(id, { leftMs: 200 });
+  expect(made).toHaveLength(0);
+  await Promise.all([session.setDelay(id, { enabled: true }), session.setDelay(id, { feedback: 0.5 })]); // two quick edits, one node
+  expect(made).toHaveLength(1);
+  expect(made[0].sent.at(-1)).toMatchObject({ enabled: true, leftMs: 200, feedback: 0.5 });
+  const sent = made[0].sent.length;
+  await session.setDelay(id, { wetDb: -20 });
+  expect(made[0].sent).toHaveLength(sent); // the level is a gain, the echoes go on
+  await expect(session.setDelay(id, { feedback: 2 })).rejects.toThrow(/feedback/i);
+  expect(session.stems()[0].delay).toMatchObject({ feedback: 0.5, wetDb: -20 });
+
+  const clears = action => { const before = made[0].cleared.length; action(); return made[0].cleared.length - before; };
+  expect(clears(() => session.play())).toBeGreaterThan(0);
+  expect(made[0].cleared.at(-1)).toBeLessThan(10.05); // before the first sample of the run
+  expect(clears(() => session.seek(2))).toBeGreaterThan(0);
+  expect(clears(() => sources.at(-1).onended())).toBe(0);
+  expect(clears(() => session.play())).toBeGreaterThan(0);
+  expect(clears(() => session.pause())).toBeGreaterThan(0);
+});
+
+test('LAS-259: a delay that cannot start stays off, says so, and can be tried again', async () => {
+  let fail = true;
+  const session = createStemSession({ currentTime: 0, sampleRate: 48000 }, { inputs: [new Node()] }, { createDelay: async () => { if (fail) throw new Error('no worklet'); return { node: new Node(), setSettings() {}, clear() {} }; } });
+  const id = session.add({ duration: 1, numberOfChannels: 2 }, { name: 'a.wav', sampleRate: 48000, channels: 2 });
+  await expect(session.setDelay(id, { enabled: true })).rejects.toThrow(/stays off/);
+  expect(session.stems()[0].delay.enabled).toBe(false);
+  fail = false;
+  await session.setDelay(id, { enabled: true });
+  expect(session.stems()[0].delay.enabled).toBe(true);
+});

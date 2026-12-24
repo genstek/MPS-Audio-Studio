@@ -2,7 +2,7 @@
 // in the shape the stem renderer reads. Source files are only read; gain used for listening
 // (monitor volume) is not part of a stem's settings, so it never reaches the render.
 export function snapshotStems(stems) {
-  return stems.map(s => ({ file: s.file, name: s.name, offsetSeconds: s.offset, gainDb: s.gainDb, pan: s.pan, width: s.width, automation: s.automation, mute: s.mute, solo: s.solo, params: s.params }));
+  return stems.map(s => ({ file: s.file, name: s.name, offsetSeconds: s.offset, gainDb: s.gainDb, pan: s.pan, width: s.width, automation: s.automation, delay: s.delay, mute: s.mute, solo: s.solo, params: s.params }));
 }
 
 export function downloadBlob(blob, name) {

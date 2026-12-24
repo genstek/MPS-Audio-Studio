@@ -294,6 +294,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
                       {!stem.widthApplies && <span className="fine-print">Mono stem: no side signal, so width has no effect.</span>}
                     </span>
                     {describeAutomation(stem.automation) && <span className="fine-print">Automation: {describeAutomation(stem.automation)}. While on, it replaces the slider value. Edit it under Automation below the strips.</span>}
+                    {stem.delay.enabled && <span className="fine-print">{stem.delay.mode === 'pingpong' ? 'Ping-pong' : 'Stereo'} delay on. Edit it under Automation, Delay send.</span>}
                     <label>Offset (ms)<input type="number" min="0" max="600000" step="1" value={Math.round(stem.offset * 1000 * 1000) / 1000} onChange={e => act('setOffset', stem.id, Math.max(0, Number(e.target.value) / 1000))} /></label>
                     <span className="stem-toggles">
                       <button type="button" aria-pressed={stem.mute} onClick={() => act('setMute', stem.id, !stem.mute)}>Mute</button>
@@ -328,6 +329,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
               </div>
               <p className="fine-print" aria-live="polite">{render?.running ? render.stage : render?.report ? `Rendered ${render.report.files.length} files${render.report.silent.length ? `; muted or not soloed, so not rendered: ${render.report.silent.join(', ')}` : ''}.` : 'Renders from the files themselves: every audible stem through its chain, gain, pan and offset, summed through the master chain. Samples beyond full scale are clipped and counted, never normalised. Stems with different sample rates are converted to the highest one.'}</p>
               {render?.report?.converted.length > 0 && <p className="fine-print">Sample rate converted before rendering: {render.report.converted.map(c => `${c.name} (${c.from.toLocaleString('en-US')} → ${c.to.toLocaleString('en-US')} Hz)`).join(', ')}. Converting up adds no detail; the files are unchanged.</p>}
+              {render?.report?.echoTailSeconds > 0 && <p className="fine-print">The files run {render.report.echoTailSeconds.toFixed(1)} s past the last stem, so the delay's echoes are not cut off.</p>}
               {render?.report && <p className="fine-print">Master full-track L/R · {channelSummary(render.report.channelStability)}</p>}
               {render?.report && (() => {
                 // Warnings quote values measured on the rendered stem files (not estimates).

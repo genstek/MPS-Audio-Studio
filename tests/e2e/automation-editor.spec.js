@@ -99,7 +99,7 @@ test('LAS-257: exact points by number, drag, hold, copy and paste, clear, undo; 
   await ui.button('Undo edit').click();
   expect((await savedAutomation(ui, page))[0].pan.points).toEqual(cleared);
   // The other stem was never touched, and the slider value is back in Manual.
-  expect((await savedAutomation(ui, page))[1]).toEqual({ pan: { enabled: false, points: [] }, width: { enabled: false, points: [] }, autoPan: null });
+  expect((await savedAutomation(ui, page))[1]).toEqual({ pan: { enabled: false, points: [] }, width: { enabled: false, points: [] }, send: { enabled: false, points: [] }, autoPan: null });
   await ui.button('Manual').click();
   expect((await savedAutomation(ui, page))[0].pan).toEqual({ enabled: false, points: cleared });
 });
