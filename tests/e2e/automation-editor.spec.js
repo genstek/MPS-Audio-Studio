@@ -244,3 +244,49 @@ test('LAS-258: Auto Pan fits a range, is heard and exported there only, survives
   expect(undone.autoPan).toEqual(settings);
   expect(undone.pan.points).toEqual([]);
 });
+
+test('undo of a phrase send gives the Manual lane back; number fields keep their own shortcuts; Auto Pan says when it cannot fill a range', async ({ page }) => {
+  const ui = await openStems(page, [['lead.wav', wav(4, 440)]]);
+  const from = ui.editor.getByLabel('From (s)'), to = ui.editor.getByLabel('To (s)');
+  const range = async (a, b) => { await from.fill(String(a)); await from.press('Enter'); await to.fill(String(b)); await to.press('Enter'); };
+  await ui.button('Delay send').click();
+  await ui.button('Add at playhead').click();
+  await ui.button('Manual').click();
+  await range(1, 2);
+  await ui.button('Send only the time range').click();
+  await expect(ui.button('Read')).toHaveAttribute('aria-pressed', 'true');
+  await ui.button('Undo edit').click();
+  await ui.count(1);
+  await expect(ui.button('Manual')).toHaveAttribute('aria-pressed', 'true');
+  await ui.button('Redo edit').click();
+  await expect(ui.button('Read')).toHaveAttribute('aria-pressed', 'true');
+  const points = (await savedAutomation(ui, page))[0].send.points;
+  // Undo in a field is the field's own; the lane stays.
+  await from.fill('0.5');
+  await from.press('Control+z');
+  await from.press('Control+v');
+  expect((await savedAutomation(ui, page))[0].send.points).toEqual(points);
+  await ui.button('Pan').click();
+  await range(1, 1.05);
+  await ui.button('Fit to time range').click();
+  await expect(ui.editor.getByRole('alert')).toContainText('cannot fill this range');
+  await range(1, 1.5);
+  await ui.button('Fit to time range').click();
+  const { autoPan } = (await savedAutomation(ui, page))[0];
+  expect(autoPan.from + autoPan.period * autoPan.cycles).toBeCloseTo(1.5, 5);
+});
+
+test('a take ends where playback was when the position is moved ahead', async ({ page }) => {
+  const ui = await openStems(page, [['lead.wav', wav(30, 440)]]);
+  await addPoint(ui, 0, 0);
+  await ui.button('Write').click();
+  await ui.dialog.getByRole('slider', { name: 'Position' }).fill('0');
+  await ui.dialog.getByRole('button', { name: 'Play', exact: true }).click();
+  const control = ui.editor.getByRole('slider', { name: /^Record pan/ });
+  await control.focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+  await ui.dialog.getByRole('slider', { name: 'Position' }).evaluate(slider => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, '20'); slider.dispatchEvent(new Event('input', { bubbles: true })); });
+  await expect(ui.editor.getByTestId('automation-readout')).toContainText(/Playhead 2\d\./);
+  await expect.poll(async () => (await savedAutomation(ui, page))[0].pan.points.length).toBeGreaterThan(1);
+  expect((await savedAutomation(ui, page))[0].pan.points.at(-1).time).toBeLessThan(10);
+});

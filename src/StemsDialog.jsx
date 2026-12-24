@@ -66,6 +66,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
   const [render, setRender] = useState(null); // { report, urls } or { running, stage }
   const renderJob = useRef(null);
   const [automationHistory] = useState(createEditHistory);
+  const [recalls, setRecalls] = useState(0); // a recalled session starts the stage anew, without the old undo steps
 
   const refresh = store.refresh;
 
@@ -207,6 +208,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
       await applyStrip(session, loadedId, entry);
     }
     chain.replace(saved.master);
+    setRecalls(count => count + 1);
     setMessage(`Recalled ${matched.length} of ${saved.stems.length} stems and the master chain.${missing.length ? ` Not loaded (no stem with the same checksum): ${missing.join(', ')}.` : ''}`);
     refresh();
   }
@@ -315,7 +317,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
                 );
               })}
             </ul>
-            <StereoStage stems={stems} store={store} history={automationHistory} live={live} playing={state.playing} elevation={state.elevation} />
+            <StereoStage key={recalls} stems={stems} store={store} history={automationHistory} live={live} playing={state.playing} elevation={state.elevation} />
             <AutomationEditor stems={stems} store={store} history={automationHistory} live={live} duration={state.duration} playing={state.playing} />
             <section className="stems-output" aria-labelledby="stems-output-title">
               <h3 id="stems-output-title">Session and render</h3>
