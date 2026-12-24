@@ -47,6 +47,7 @@ function Meter({ label, level }) {
 export function StemsDialog({ engine, store, chain, listening, onListen, onStemsPlay, keepPlayingOnClose, masterLevel }) {
   const dialog = useRef(null);
   const opening = useRef(null);
+  const imports = useRef({ tail: Promise.resolve(), pending: 0, failures: [], skipped: [] });
   const [isOpen, setIsOpen] = useState(false);
   const state = useSyncExternalStore(store.subscribe, store.get);
   const live = useSyncExternalStore(isOpen ? store.subscribeLive : subscribeWhenClosed, store.getLive);
@@ -78,29 +79,47 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
     }
   }
 
-  async function add(event) {
+  // Selections made while another one is loading wait their turn, so the strips keep the order the
+  // files were chosen in, and one report covers them all (LAS-254).
+  function add(event) {
     const files = [...event.target.files];
     event.target.value = '';
-    setError('');
+    if (!files.length) return;
+    const queue = imports.current;
+    if (queue.pending === 0) {
+      queue.failures = [];
+      queue.skipped = [];
+      setError('');
+    }
+    queue.pending += 1;
+    queue.tail = queue.tail.then(() => importFiles(files, queue));
+  }
+
+  async function importFiles(files, queue) {
     try {
       await opening.current;
-    } catch (failure) {
-      setError(failure.message);
-      return;
-    }
-    // Files beyond the free capacity are skipped before any is read; accepted ones stay (LAS-254).
-    const free = engine.current.stemSession().capacity().free;
-    const skipped = files.slice(free);
-    for (const file of files.slice(0, free)) {
-      setBusy(`Loading ${file.name}…`);
-      try {
-        await engine.current.addStem(file);
-      } catch (failure) {
-        setError(`${file.name}: ${failure.message}`);
+      for (const file of files) {
+        // Checked for each file, because one that fails to load takes no strip. Files beyond the
+        // capacity are never read; accepted ones stay (LAS-254).
+        if (engine.current.stemSession()?.capacity().free === 0) {
+          queue.skipped.push(file.name);
+          continue;
+        }
+        setBusy(`Loading ${file.name}…`);
+        try {
+          await engine.current.addStem(file);
+        } catch (failure) {
+          queue.failures.push(`${file.name}: ${failure.message}`);
+        }
       }
+    } catch (failure) {
+      queue.failures.push(failure.message);
     }
-    if (skipped.length) setError(`Capacity reached (${engine.current.stemSession().capacity().max} stems): skipped ${skipped.length} file${skipped.length > 1 ? 's' : ''} without reading ${skipped.length > 1 ? 'them' : 'it'}: ${skipped.map(f => f.name).join(', ')}. Remove a stem to add more.`);
-    setBusy('');
+    queue.pending -= 1;
+    if (queue.pending === 0) setBusy('');
+    const { failures, skipped } = queue;
+    const overflow = skipped.length ? [`Capacity reached (${MAX_STEMS} stems): skipped ${skipped.length} file${skipped.length > 1 ? 's' : ''} without reading ${skipped.length > 1 ? 'them' : 'it'}: ${skipped.join(', ')}. Remove a stem to add more.`] : [];
+    if (failures.length || overflow.length) setError([...failures, ...overflow].join(' '));
     refresh();
   }
 

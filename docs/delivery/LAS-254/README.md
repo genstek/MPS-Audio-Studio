@@ -5,6 +5,7 @@ First delivery of LAS-253 (spatial mixer). Capacity only: no automation, no effe
 ## What changed
 - `MAX_STEMS` is **24** (`src/stem-session.js`), one limit for import, relink and recall. Mono or stereo files only; the per-file size cap is unchanged.
 - `session.capacity()` returns `{ count, max, free }`. `engine.addStem` checks it **before** reading, hashing, decoding or creating nodes; the Stems dialog skips files beyond the free capacity without reading them, keeps accepted tracks, lists the skipped names, and shows "N of 24 stems". Remove a stem to add another.
+- Follow-up: the dialog checks the capacity for each file, so one that fails to load leaves its place to the next. Selections made while another is loading are queued, and the alert lists every load failure as well as the skipped files.
 - Recall (`matchStems`) is one-to-one: identical WAVs (same SHA-256) loaded several times stay separate strips and each saved entry claims one unclaimed loaded stem. Legacy session files (≤16 stems) load unchanged.
 - Render worker: per-strip output names are made unique (`name-stem.wav`, then `name-stem-NN.wav`), and `stem-master.wav` is reserved, so repeated names cannot overwrite one another.
 - Dialog keys no longer assume unique note text (duplicate-name React warning).
