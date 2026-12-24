@@ -8,6 +8,7 @@
 // source and start new ones the same way. Alignment policy: each stem starts at session time
 // `offset` (0 by default, set in samples of the playback rate); the session lasts as long as the
 // longest stem; stems at another sample rate are resampled by the browser for playback.
+import { defaultAutomation, laneActive, laneBreakpoints, splitAt, validateAutomation, valueAt } from './dsp/stem-automation.js';
 import { DEFAULT_WIDTH, deltaGains, LR2_Q, validateStemWidth } from './dsp/stem-width.js';
 
 export const START_LEAD_SECONDS = 0.05; // time for every source to be scheduled before the shared start
@@ -70,6 +71,57 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
     }
   }
 
+  // Pan and Width automation (LAS-256): [AudioParam, breakpoints] of each automated parameter. The
+  // width branch has two gains, one below and one above width 1. Width off bypasses its automation.
+  function automatedParams(stem) {
+    const out = [];
+    const pan = laneBreakpoints(stem.automation.pan);
+    if (pan) out.push([stem.panner.pan, pan]);
+    const width = stem.width.enabled && stem.widthNodes.length ? laneBreakpoints(stem.automation.width) : null;
+    if (width) {
+      const split = splitAt(width, 1);
+      out.push([stem.widthNodes.high.gain, split.map(p => ({ time: p.time, value: Math.min(0, p.value - 1) }))]);
+      out.push([stem.widthNodes.low.gain, split.map(p => ({ time: p.time, value: Math.max(0, p.value - 1) }))]);
+    }
+    return out;
+  }
+
+  // Schedules a stem's lanes on the audio clock for the current run. The strip hears a sample one
+  // chain latency after its source played it, so the lanes are late by the same amount. The present
+  // value moves to the lane over a short ramp: at a start this ends before the first sample (the
+  // start lead is longer), after an edit during playback it avoids a click.
+  function scheduleAutomation(stem) {
+    const now = context.currentTime;
+    const latency = (stem.chain?.latency ?? 0) / context.sampleRate;
+    const origin = playing.startedAt + latency - playing.from; // context time of session time 0
+    const first = Math.max(playing.from, now + GATE_RAMP_SECONDS - origin);
+    for (const [param, breakpoints] of automatedParams(stem)) {
+      const present = param.value;
+      param.cancelScheduledValues(now); // whatever an earlier run or lane left behind
+      param.setValueAtTime(present, now);
+      param.linearRampToValueAtTime(valueAt(breakpoints, first), now + GATE_RAMP_SECONDS);
+      param.setValueAtTime(valueAt(breakpoints, first), first + origin);
+      for (const point of breakpoints) if (point.time > first) param.linearRampToValueAtTime(point.value, point.time + origin);
+    }
+  }
+
+  // Pause and stop: the lanes stay where they are. The chains' tails (latency, reverb) are still
+  // heard, so moving to the new position here would swing them; the next start does it silently.
+  function freezeAutomation(stem) {
+    for (const [param] of automatedParams(stem)) glideTo(param, param.value);
+  }
+
+  // Drops what is scheduled and moves to one steady value.
+  function glideTo(param, value) {
+    const now = context.currentTime;
+    const present = param.value;
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(present, now);
+    param.setTargetAtTime(value, now, GATE_RAMP_SECONDS / 3);
+  }
+
+  const widthGains = stem => (stem.width.enabled ? deltaGains(stem.width) : [0, 0]);
+
   function currentPosition() {
     if (!playing) return position;
     return Math.min(duration(), Math.max(playing.from, playing.from + context.currentTime - playing.startedAt));
@@ -105,11 +157,12 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
         if (run.remaining === 0 && playing === run) {
           playing = null;
           position = 0;
-          onEnded();
+          onEnded(); // the lanes run on over the tails; the next start schedules them again
         }
       };
     }
     playing = sources.length ? run : null;
+    if (playing) for (const stem of stems) scheduleAutomation(stem);
     return sources.length > 0;
   }
 
@@ -130,7 +183,7 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
       // unchanged. Mono stems have no side signal and get no branch.
       const widthNodes = buffer.numberOfChannels === 1 ? [] : buildWidthBranch(context, trim, pan);
       const stem = {
-        widthNodes, width: { ...DEFAULT_WIDTH },
+        widthNodes, width: { ...DEFAULT_WIDTH }, automation: defaultAutomation(), trackId: crypto.randomUUID(),
         id: nextId++, name: info.name, fileSampleRate: info.sampleRate, fileChannels: info.channels, buffer,
         file: info.file ?? null, sha256: info.sha256 ?? null, params: info.params ?? null, chainLabel: 'bypass', chain,
         offset: 0, gainDb: 0, pan: 0, mute: false, solo: false, trim, panner: pan, gate, meter,
@@ -152,8 +205,8 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
       updateGates();
       if (wasPlaying && stems.length) startSources(position);
     },
-    stems: () => stems.map(({ id, name, fileSampleRate, fileChannels, buffer, offset, gainDb, pan, mute, solo, file, sha256, params, chainLabel, width }) => ({
-      id, name, fileSampleRate, fileChannels, duration: buffer.duration, channels: buffer.numberOfChannels, offset, gainDb, pan, mute, solo, audible: audible({ mute, solo }),
+    stems: () => stems.map(({ id, name, fileSampleRate, fileChannels, buffer, offset, gainDb, pan, mute, solo, file, sha256, params, chainLabel, width, automation, trackId }) => ({
+      id, trackId, automation, name, fileSampleRate, fileChannels, duration: buffer.duration, channels: buffer.numberOfChannels, offset, gainDb, pan, mute, solo, audible: audible({ mute, solo }),
       width: { ...width }, widthApplies: buffer.numberOfChannels !== 1,
       file, sha256, params, chainLabel,
     })),
@@ -180,10 +233,12 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
     pause() {
       position = currentPosition();
       stopSources();
+      stems.forEach(freezeAutomation);
     },
     stop() {
       stopSources();
       position = 0;
+      stems.forEach(freezeAutomation);
     },
     // Moves the shared position; while playing, every stem restarts together from there.
     seek(seconds) {
@@ -213,6 +268,7 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
     setPan(id, value) {
       const stem = stems.find(s => s.id === id);
       stem.pan = Math.max(-1, Math.min(1, value));
+      if (laneActive(stem.automation.pan)) return; // kept for when the lane is switched off
       stem.panner.pan.setTargetAtTime(stem.pan, context.currentTime, GATE_RAMP_SECONDS / 3);
     },
     // Per-stem width (LAS-128): { enabled, width 0–2, crossoverHz }. Refuses values outside the bounds
@@ -221,13 +277,45 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
     setWidth(id, settings) {
       const stem = stems.find(s => s.id === id);
       const next = validateStemWidth({ ...stem.width, ...settings });
+      const automated = laneActive(stem.automation.width);
+      const switched = next.enabled !== stem.width.enabled;
       stem.width = next;
       if (!stem.widthNodes.length) return;
-      const [direct, filtered] = deltaGains(next);
+      const [direct, filtered] = widthGains(stem);
+      const { high, low, filters } = stem.widthNodes;
       const at = context.currentTime, tau = GATE_RAMP_SECONDS / 3;
-      stem.widthNodes.high.gain.setTargetAtTime(next.enabled ? direct : 0, at, tau);
-      stem.widthNodes.low.gain.setTargetAtTime(next.enabled ? filtered : 0, at, tau);
-      for (const filter of stem.widthNodes.filters) filter.frequency.setValueAtTime(next.crossoverHz, at);
+      for (const filter of filters) filter.frequency.setValueAtTime(next.crossoverHz, at);
+      if (!automated) {
+        high.gain.setTargetAtTime(direct, at, tau);
+        low.gain.setTargetAtTime(filtered, at, tau);
+      } else if (switched && next.enabled) {
+        if (playing) scheduleAutomation(stem);
+      } else if (switched) {
+        glideTo(high.gain, 0);
+        glideTo(low.gain, 0);
+      }
+    },
+    // Pan and Width automation (LAS-256): a patch of whole lanes, { pan } and/or { width }. Refuses
+    // invalid times and values (StemAutomationError) and leaves the stem as it was.
+    setAutomation(id, patch) {
+      const stem = stems.find(s => s.id === id);
+      const before = stem.automation;
+      stem.automation = validateAutomation({ ...before, ...patch });
+      if (laneActive(before.pan) && !laneActive(stem.automation.pan)) glideTo(stem.panner.pan, stem.pan);
+      if (stem.widthNodes.length && laneActive(before.width) && !laneActive(stem.automation.width)) {
+        const [direct, filtered] = widthGains(stem);
+        glideTo(stem.widthNodes.high.gain, direct);
+        glideTo(stem.widthNodes.low.gain, filtered);
+      }
+      if (playing) scheduleAutomation(stem);
+    },
+    // The strip's saved identity (recall and relink). IDs stay unique: a strip that already has this
+    // one takes the ID the stem gives up.
+    setTrackId(id, trackId) {
+      const stem = stems.find(s => s.id === id);
+      const other = stems.find(s => s.trackId === trackId);
+      if (other) other.trackId = stem.trackId;
+      stem.trackId = trackId;
     },
     setMute(id, mute) { stems.find(s => s.id === id).mute = mute; updateGates(); },
     setSolo(id, solo) { stems.find(s => s.id === id).solo = solo; updateGates(); },

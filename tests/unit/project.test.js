@@ -12,7 +12,7 @@ function sample() {
     media: {
       policy: 'manifest',
       track: { name: 'mix.wav', size: 1234, sha256: SHA, duration: 12.5, sampleRate: 48000, channels: 2 },
-      stems: [{ name: 'bass.wav', size: 99, sha256: 'b'.repeat(64), duration: 3, sampleRate: 44100, channels: 1, offset: 0.25, gainDb: -3, pan: -0.5, mute: false, solo: true, chainLabel: 'copy of master settings', chain, width: { enabled: true, width: 1.4, crossoverHz: 180 } }],
+      stems: [{ name: 'bass.wav', size: 99, sha256: 'b'.repeat(64), duration: 3, sampleRate: 44100, channels: 1, offset: 0.25, gainDb: -3, pan: -0.5, mute: false, solo: true, chainLabel: 'copy of master settings', chain, width: { enabled: true, width: 1.4, crossoverHz: 180 }, trackId: 'track-1', automation: { pan: { enabled: true, points: [{ time: 1, value: -0.5, curve: 'hold' }] }, width: { enabled: false, points: [] } } }],
     },
     chain,
     player: { listening: 'original' },
@@ -76,7 +76,7 @@ describe('LAS-69 project files', () => {
     refuse({ ...sample(), chain: { ...sample().chain, limiter: { ...sample().chain.limiter, ceiling: 3 } } }, "The project's settings are invalid");
     refuse({ ...sample(), layout: { windows: { eq: { open: true, x: 'left', y: 0 } } } }, 'window position');
     expect(() => parseProject('{}')).toThrow(ProjectFileError);
-    expect(PROJECT_FILE_LIMIT).toBe(5 * 1024 * 1024);
+    expect(PROJECT_FILE_LIMIT).toBe(16 * 1024 * 1024);
   });
 
   test('names are cleaned for display and file names', () => {
