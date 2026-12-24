@@ -28,7 +28,7 @@ describe('settings', () => {
     const params = parseChain(readFileSync(new URL('../fixtures/chain-v5.json', import.meta.url), 'utf8'));
     expect(params.toneEq).toEqual(defaultToneEq());
     expect(params.toneEq.enabled).toBe(false);
-    expect(params.eq.left.filter(band => band.dynamic.enabled)).toHaveLength(1);
+    expect(params.eq.left.filter(band => band.dynamic?.enabled)).toHaveLength(1);
     renderChain(params, FIXTURES.programme(48000), 48000).channels.forEach((channel, c) => {
       expect(db(Math.sqrt(channel.reduce((sum, v) => sum + v * v, 0) / channel.length))).toBeCloseTo(RECORDED[c].rms, 2);
       expect(db(channel.reduce((max, v) => Math.max(max, Math.abs(v)), 0))).toBeCloseTo(RECORDED[c].peak, 2);
