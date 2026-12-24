@@ -19,7 +19,9 @@ class ChainProcessor extends AudioWorkletProcessor {
     this.sendMeters = false;
     this.output = createLiveMeters(sampleRate, processorOptions.channelCount);
     this.reading = null;
+    this.running = true;
     this.port.onmessage = ({ data }) => {
+      if (data.type === 'stop') { this.running = false; return; }
       // LAS-64: clear every state (reverb tail, limiter delay) when the track is removed or replaced.
       if (data.type === 'reset') { this.chain.reset(); this.output.reset(); return; }
       if (data.type === 'meters') { this.sendMeters = data.enabled; this.output.reset(); return; }
@@ -35,7 +37,10 @@ class ChainProcessor extends AudioWorkletProcessor {
     this.port.postMessage({ type: 'ready', latency: this.chain.latency, warnings: this.chain.warnings });
   }
 
+  // Returning true keeps a processor computing, also after its node is disconnected and forgotten: only
+  // `false`, after the stop message, lets the browser end it.
   process(inputs, outputs) {
+    if (!this.running) return false;
     const output = outputs[0];
     const frames = output[0].length;
     this.chain.process(inputs[0], output, frames);

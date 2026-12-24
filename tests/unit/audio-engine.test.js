@@ -34,7 +34,7 @@ function setup() {
   });
   const onEnded = vi.fn();
   // A stand-in for a stem's own chain node (LAS-35).
-  const createStemChain = vi.fn(async (_context, params, channels) => ({ node: { connect: vi.fn(), disconnect: vi.fn() }, setParams: vi.fn(async () => []), latency: 83, params, channels }));
+  const createStemChain = vi.fn(async (_context, params, channels) => ({ node: { connect: vi.fn(), disconnect: vi.fn() }, dispose: vi.fn(), setParams: vi.fn(async () => []), latency: 83, params, channels }));
   // A stand-in for the monitor bus with Master Level (LAS-68).
   const monitors = [];
   const createMonitor = vi.fn((_context, db) => {

@@ -396,7 +396,10 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
         throw new Error('Audio processing could not start for this stem.');
       }
       // A new or opened project may have replaced the session meanwhile; the stem is not for that one.
-      if (stemSession !== session) throw new Error('The stem session was closed while this file was loading.');
+      if (stemSession !== session) {
+        chain.dispose();
+        throw new Error('The stem session was closed while this file was loading.');
+      }
       return session.add(decoded, { name: file.name, sampleRate: header.sampleRate, channels: header.channels, file, sha256, params }, chain);
     },
     // Starts the stems together; single-track playback and any comparison stop first.

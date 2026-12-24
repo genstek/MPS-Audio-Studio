@@ -15,10 +15,15 @@ class StemDelayProcessor extends AudioWorkletProcessor {
     this.delay = CREATE[processorOptions.kind](processorOptions.settings, sampleRate);
     this.epoch = 0;
     this.silence = new Float32Array(128);
-    this.port.onmessage = ({ data }) => this.delay.setSettings(data); // validated before it is sent
+    this.running = true;
+    this.port.onmessage = ({ data }) => {
+      if (data === 'stop') this.running = false;
+      else this.delay.setSettings(data); // validated before it is sent
+    };
   }
 
   process([input], [[left, right]], { epoch }) {
+    if (!this.running) return false; // lets the browser end the processor (see chain.worklet.js)
     if (epoch[0] !== this.epoch) {
       this.epoch = epoch[0];
       this.delay.reset();
