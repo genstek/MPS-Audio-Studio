@@ -3,11 +3,11 @@ import { MODULES, ModulePresetError, MODULE_PRESET_LIMIT, applyModulePreset, mod
 import { cleanProjectName } from './project.js';
 import { HelpTip, WithHelp } from './HelpTip.jsx';
 
-// Project area (LAS-60/69): a visible New project button and a Project menu (Open, Save, Save As)
+// Project area (LAS-60/69): a visible New project button and a Project menu (Open, Save, Save As, Album)
 // where "SESSION 001" used to be, the project name, and the dialogs of the project workflow.
 
 // Keeps a modal <dialog> open while `open` is true.
-function useModal(open) {
+export function useModal(open) {
   const ref = useRef(null);
   useEffect(() => {
     const element = ref.current;
@@ -17,7 +17,7 @@ function useModal(open) {
   return ref;
 }
 
-export function ProjectArea({ name, onNew, onOpen, onSave, onSaveAs, disabled }) {
+export function ProjectArea({ name, onNew, onOpen, onSave, onSaveAs, onAlbum, disabled }) {
   const [menu, setMenu] = useState(false);
   const button = useRef(null);
   const list = useRef(null);
@@ -49,6 +49,7 @@ export function ProjectArea({ name, onNew, onOpen, onSave, onSaveAs, disabled })
               <li role="none"><button type="button" role="menuitem" aria-label="Open project" aria-keyshortcuts="Control+O Meta+O" onClick={() => run(onOpen)}>Open project… <kbd>Ctrl/⌘ O</kbd></button></li>
               <li role="none"><button type="button" role="menuitem" aria-label="Save project" aria-keyshortcuts="Control+S Meta+S" onClick={() => run(onSave)}>Save project <kbd>Ctrl/⌘ S</kbd></button></li>
               <li role="none"><button type="button" role="menuitem" aria-label="Save project as" aria-keyshortcuts="Control+Shift+S Meta+Shift+S" onClick={() => run(onSaveAs)}>Save project as… <kbd>⇧ Ctrl/⌘ S</kbd></button></li>
+              <li role="none"><button type="button" role="menuitem" onClick={() => run(onAlbum)}>Album…</button></li>
             </ul>
           )}
           <HelpTip id="project.menu" />

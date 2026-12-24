@@ -10,8 +10,10 @@ import { StemDepthError } from './stem-depth.js';
 import { StemAutomationError } from './stem-automation.js';
 import { measureLoudness } from './loudness.js';
 import { truePeak } from './true-peak.js';
-import { encodeWav } from './wav-encode.js';
-import { decodeWav, WavDecodeError } from './wav-decode.js';
+import { createWavWriter, encodeWav } from './wav-encode.js';
+import { decodeWav, readWavHeader, WavDecodeError } from './wav-decode.js';
+import { AlbumError, crc32 } from '../album.js';
+import { cutFrames, placeTracks, renderAlbumTrack } from './album-render.js';
 import { MetadataError } from './wav-metadata.js';
 import { ExportCheckError, verifyExport } from './verify-export.js';
 import { ChainParamsError } from './chain-params.js';
@@ -23,15 +25,20 @@ import { resample, checkConversion, ResampleError, SUPPORTED_RATES } from './res
 //   mode 'compare': analyse one section of the original and of the processed render (LAS-31);
 //   mode 'propose': build a reference-guided proposal for one section (LAS-32);
 //   mode 'suggest': analyse the original and the same file rendered through the current chain (LAS-174);
-//   mode 'stems':   render the stem master and each audible stem's strip output (LAS-35).
+//   mode 'stems':   render the stem master and each audible stem's strip output (LAS-35);
+//   mode 'album':   render several tracks, each as a WAV or all as one continuous WAV (#56).
 // The page cancels by terminating the worker. The source file is only read.
 const db = value => (value > 0 ? 20 * Math.log10(value) : null);
 const peakOf = channel => channel.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
 
-self.onmessage = async ({ data: { mode, file, params, bitDepth = 24, segment, reference, stems, includeTail = false, targetSampleRate = null, resampleOnly = false, metadata = null } }) => {
+self.onmessage = async ({ data: { mode, file, params, bitDepth = 24, segment, reference, stems, includeTail = false, targetSampleRate = null, resampleOnly = false, metadata = null, album } }) => {
   try {
     if (mode === 'stems' || mode === 'stem-mix') {
       await renderStems(stems, params, bitDepth, mode === 'stem-mix', metadata); // awaited, so its errors reach the catch below
+      return;
+    }
+    if (mode === 'album') {
+      await renderAlbum(album, params, bitDepth);
       return;
     }
     self.postMessage({ type: 'progress', stage: 'Reading the file…', fraction: 0 });
@@ -142,7 +149,7 @@ self.onmessage = async ({ data: { mode, file, params, bitDepth = 24, segment, re
     };
     self.postMessage({ type: 'done', report, bytes }, [bytes]);
   } catch (error) {
-    const known = error instanceof WavDecodeError || error instanceof MetadataError || error instanceof ExportCheckError || error instanceof ChainParamsError || error instanceof ComparisonError || error instanceof StemRenderError || error instanceof ResampleError || error instanceof StemAutomationError || error instanceof StemDelayError || error instanceof StemDepthError;
+    const known = error instanceof WavDecodeError || error instanceof AlbumError || error instanceof MetadataError || error instanceof ExportCheckError || error instanceof ChainParamsError || error instanceof ComparisonError || error instanceof StemRenderError || error instanceof ResampleError || error instanceof StemAutomationError || error instanceof StemDelayError || error instanceof StemDepthError;
     self.postMessage({ type: 'error', message: known ? error.message : 'Rendering failed unexpectedly. Try again.' });
   }
 };
@@ -182,4 +189,50 @@ async function renderStems(list, master, bitDepth, masterOnly, metadata) {
   };
   const files = [describe('stem-master.wav', mix.combined), ...mix.strips.map((strip, i) => describe(uniqueName(strip.name.replace(/\.wav$/i, ''), i), strip.channels, strip.stereo))];
   self.postMessage({ type: 'done', report: { channelStability: scanExport(files[0].bytes), files: files.map(({ bytes, ...rest }) => ({ ...rest, bytes: bytes.byteLength })), silent: mix.silent, converted, echoTailSeconds: mix.tailFrames / mix.sampleRate, latencyCompensatedSamples: mix.latency }, bytes: files.map(f => f.bytes) }, files.map(f => f.bytes));
+}
+
+// Album (#56): tracks [{ file, name, edit, metadata }] one after another, so that only one is in memory besides the
+// finished files. `rate` null means the highest rate among them. Continuous: one stereo WAV with the
+// pauses; otherwise one WAV per track with its own channels. Every file is read back and compared.
+async function renderAlbum({ tracks, rate: wantedRate, continuous, name: albumName, metadata }, params, bitDepth) {
+  const headers = [];
+  for (const { file, name } of tracks) {
+    const header = readWavHeader(await file.slice(0, 65536).arrayBuffer(), file.size);
+    if (header.channels > 2) throw new WavDecodeError(`Processing supports mono and stereo audio. ${name} has ${header.channels} channels.`);
+    headers.push(header);
+  }
+  const rate = wantedRate ?? Math.max(...headers.map(header => header.sampleRate));
+  const lengths = headers.map((header, i) => cutFrames(header, tracks[i].edit, params, rate).frames);
+  const place = continuous ? placeTracks(lengths, tracks.map(track => track.edit.gap), rate) : null;
+  if (continuous) checkConversion({ frames: place.total, channels: 2, inRate: rate, outRate: rate, bitDepth });
+  const writer = continuous ? createWavWriter({ channelCount: 2, sampleRate: rate, frames: place.total, bitDepth, metadata }) : null;
+  const files = [], reports = [];
+  for (const [i, track] of tracks.entries()) {
+    const progress = fraction => self.postMessage({ type: 'progress', stage: `Track ${i + 1} of ${tracks.length}: ${track.name}`, fraction: (i + fraction) / tracks.length });
+    progress(0);
+    if (!continuous) checkConversion({ frames: lengths[i], channels: headers[i].channels, inRate: rate, outRate: rate, bitDepth });
+    const source = decodeWav(await track.file.arrayBuffer());
+    const rendered = renderAlbumTrack(source, { edit: track.edit, params, rate, bitDepth, onProgress: fraction => progress(0.05 + 0.8 * fraction) });
+    if (rendered.channels[0].length !== lengths[i]) throw new Error('The length of a track is not the planned one.');
+    if (continuous && rendered.channels.length === 1) rendered.channels.push(rendered.channels[0]);
+    const { channels } = rendered;
+    let clippedSamples, check;
+    if (continuous) {
+      clippedSamples = writer.write(channels, place.starts[i]);
+      check = verifyExport(writer.bytes, channels, { sampleRate: rate, bitDepth, metadata, from: place.starts[i], frames: place.total });
+    } else {
+      const written = encodeWav(channels, rate, { bitDepth, metadata: track.metadata });
+      clippedSamples = written.clippedSamples;
+      check = verifyExport(written.bytes, channels, { sampleRate: rate, bitDepth, metadata: track.metadata });
+      files.push({ name: track.name, blob: new Blob([written.bytes], { type: 'audio/wav' }), crc: crc32(new Uint8Array(written.bytes)) });
+    }
+    progress(0.9);
+    reports.push({
+      name: track.name, start: continuous ? place.starts[i] / rate : null, duration: lengths[i] / rate, resampledFrom: source.sampleRate === rate ? null : source.sampleRate,
+      integratedLufs: measureLoudness(channels, rate).integratedLufs, truePeakDbtp: db(Math.max(...channels.map(channel => truePeak(channel)))),
+      clippedSamples, check, warnings: rendered.warnings,
+    });
+  }
+  if (continuous) files.push({ name: albumName, blob: new Blob([writer.bytes], { type: 'audio/wav' }), crc: crc32(new Uint8Array(writer.bytes)) });
+  self.postMessage({ type: 'done', report: { sampleRate: rate, bitDepth, continuous, duration: continuous ? place.total / rate : lengths.reduce((sum, length) => sum + length, 0) / rate, tracks: reports, files } });
 }
