@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AUTO_PAN_LIMITS, autoPanEnd, DEFAULT_AUTO_PAN, laneSetting, LANES, panBreakpoints, STEP_SECONDS, valueAt } from './dsp/stem-automation.js';
 import { NumberField } from './NumberField.jsx';
 import { DELAY_LIMITS, delayTailSeconds } from './dsp/stem-delay.js';
-import { addPoint, applyTake, autoPanToPoints, copyRange, createTake, deletePoint, editLane, extendStroke, laneState, laneValue, movePoint, pasteAt, replaceRange, writeLane } from './automation-edit.js';
+import { addPoint, applyTake, autoPanToPoints, copyRange, createFollower, createTake, deletePoint, editLane, extendStroke, fitAutoPan, laneState, laneValue, movePoint, pasteAt, replaceRange, writeLane } from './automation-edit.js';
 
 // Pan and Width automation of one stem on a timeline (LAS-257). The lane shown is the session's own
 // (stem.automation), so what is drawn here is what plays and what the WAV gets. Every finished edit is
@@ -33,7 +33,7 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
   const [lane, setLane] = useState('pan');
   const [tool, setTool] = useState('read'); // how an automated lane is edited: read, draw or write
   const [selected, setSelected] = useState(null); // index of the selected point
-  const [range, setRange] = useState(null); // { from, to } in seconds, or the whole lane
+  const [range, showRange] = useState(null); // { from, to } in seconds, or the whole lane
   const [view, setView] = useState(null); // { from, to } shown, or everything
   const [draft, setDraft] = useState(null); // points while a drag is not finished
   const [clip, setClip] = useState(null); // { lane, points }
@@ -41,7 +41,7 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
   const [problem, setProblem] = useState('');
   const graph = useRef(null);
   const drag = useRef(null);
-  const take = useRef(null); // { recorder, id, lane, last, pointer, timer }
+  const take = useRef(null); // { recorder, follower, id, lane, last, pointer, timer }
   const latest = useRef({});
 
   const stem = stems.find(s => s.id === stemId) ?? stems[0];
@@ -104,8 +104,17 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
   }
   function reset() { finishTake(); setSelected(null); setRange(null); setDraft(null); setProblem(''); drag.current = null; }
 
+  // A take belongs to the range it was started in.
+  function setRange(next) { finishTake(); showRange(next); }
+  function fitToRange() {
+    const fitted = fitAutoPan(autoPan, range);
+    if (fitted) setAutoPan(fitted);
+    else setProblem(`Auto Pan cannot fill this range: it needs ${AUTO_PAN_LIMITS.period[0] * AUTO_PAN_LIMITS.cycles[0]} to ${AUTO_PAN_LIMITS.period[1] * AUTO_PAN_LIMITS.cycles[1]} seconds. Nothing was changed.`);
+  }
+
   // --- recording: the control's gesture against the session clock -------------------------------
-  function finishTake() {
+  // `until`: where the take ended, when playback has been moved since.
+  function finishTake(until = null) {
     const current = take.current;
     if (!current) return;
     take.current = null;
@@ -114,7 +123,7 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
     const target = store.getStems().find(s => s.id === current.id);
     setHand(null);
     if (!session || !target) return;
-    const position = session.playing() ? session.position() : current.last;
+    const position = until ?? (session.playing() ? session.position() : current.last);
     const samples = current.recorder.finish(Math.max(position, current.last));
     session.release(current.id, current.lane);
     edit(applyTake(target.automation[current.lane].points, samples, current.lane, laneSetting(target, current.lane)), target, current.lane);
@@ -123,7 +132,7 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
     const session = latest.current.session();
     const position = session.position();
     if (!session.playing()) { setProblem('Press Play first: a move is recorded while the stems play.'); return; }
-    if (take.current && position < take.current.last) finishTake(); // seeked back or started again
+    if (take.current && (position < take.current.last || !take.current.follower.ranOn(position))) finishTake(take.current.follower.last()); // moved, or started again
     const recorder = take.current?.recorder ?? createTake(range);
     if (!recorder.inside(position)) {
       finishTake();
@@ -131,7 +140,7 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
       return;
     }
     setProblem('');
-    take.current ??= { recorder, id: stem.id, lane, pointer: false, timer: null };
+    take.current ??= { recorder, follower: createFollower(position), id: stem.id, lane, pointer: false, timer: null };
     take.current.last = position;
     recorder.change(position, value);
     session.touch(stem.id, lane, value);
@@ -146,7 +155,10 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
   useEffect(() => { latest.current = { finishTake, session: store.session }; });
   // The take ends with the playback, with the armed range, and when the editor goes away.
   useEffect(() => {
-    if (take.current && (!playing || !take.current.recorder.inside(live.position) || live.position < take.current.last - 0.2)) latest.current.finishTake();
+    const current = take.current;
+    if (!current) return;
+    if (!current.follower.ranOn(live.position)) latest.current.finishTake(current.follower.last());
+    else if (!playing || !current.recorder.inside(live.position)) latest.current.finishTake();
   }, [playing, live.position]);
   useEffect(() => () => latest.current.finishTake(), []);
 
@@ -219,6 +231,7 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
   function key(event) {
     const command = event.ctrlKey || event.metaKey;
     const letter = event.key.toLowerCase();
+    if (event.target.matches('input:not([type=range]), select')) return; // a field edits its own text
     const handled = () => { event.preventDefault(); event.stopPropagation(); };
     if (command && (letter === 'z' || letter === 'y')) { handled(); step(letter === 'y' || event.shiftKey ? 'redo' : 'undo'); return; } // not the mixer's undo
     if (command && letter === 'c') { handled(); copy(); return; }
@@ -324,7 +337,7 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
       {mode === 'write' && applies && (
         <label className="automation-write">Record {label.toLowerCase()} of {stem.name}
           <input type="range" min={min * 100} max={max * 100} step="1" value={percent(current)} aria-valuetext={describe[lane](current)}
-            onPointerDown={() => { if (take.current) take.current.pointer = true; drag.current = { kind: 'write' }; }}
+            onPointerDown={() => { if (take.current) { take.current.pointer = true; clearTimeout(take.current.timer); } drag.current = { kind: 'write' }; }}
             onPointerUp={() => { drag.current = null; finishTake(); }} onPointerCancel={() => { drag.current = null; finishTake(); }}
             onChange={event => { gesture(Number(event.target.value) / 100); if (take.current) take.current.pointer = drag.current?.kind === 'write'; settleKeys(); }} />
           <span className="fine-print">Writes to {selectionText}. Points outside a move stay as they are.</span>
@@ -391,7 +404,7 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
           </label>
           <NumberField label="Phase (°)" step="15" min={0} max={360} value={autoPan.phase} onCommit={phase => setAutoPan({ phase })} />
           <span className="automation-buttons">
-            <button type="button" disabled={!range} onClick={() => setAutoPan({ from: range.from, period: Math.min(AUTO_PAN_LIMITS.period[1], Math.max(AUTO_PAN_LIMITS.period[0], (range.to - range.from) / autoPan.cycles)) })}>Fit to time range</button>
+            <button type="button" disabled={!range} onClick={fitToRange}>Fit to time range</button>
             <button type="button" disabled={!autoPan.enabled || (!enabled && saved.length > 0)} onClick={() => { setSelected(null); edit(autoPanToPoints(saved, autoPan, fallback), stem, 'pan', { autoPan: { ...autoPan, enabled: false } }); }}>Convert to points</button>
           </span>
           <p className="fine-print">{(1 / autoPan.period).toFixed(2)} cycles per second. Inside its time Auto Pan replaces the points and the slider; it is not added to them. Outside it nothing changes. This moves the sound; it is not an echo.{autoPan.enabled && !enabled && saved.length > 0 ? ' To convert it, first switch the lane from Manual to Read, so the kept points are part of the result.' : ''}</p>

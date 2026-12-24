@@ -86,11 +86,15 @@ test('both ends are free of clicks, also when the wave starts far from the outsi
 
 test('converting to points gives the same line, and the largest setting still fits a lane', () => {
   const settings = auto({ from: 2, period: 1.3, cycles: 3.5, depth: 0.7, center: -0.1, phase: 40 });
-  for (const pan of [lane(), lane([0, -0.5], [3, 0.5], [9, 0])]) {
+  // The last ones have points within 5 ms of the two ends, and a jump there.
+  const near = lane([1.997, -1], [2.001, 0.4], [6.548, -0.8], [6.552, 0.9]);
+  const jump = lane([0, -1], [2.002, 0.6], [6.552, -0.9]);
+  jump.points[0].curve = 'hold';
+  for (const pan of [lane(), lane([0, -0.5], [3, 0.5], [9, 0]), near, jump]) {
     const before = panBreakpoints({ pan, autoPan: settings }, 0.25);
     const points = autoPanToPoints(pan.points, settings, 0.25);
     const after = panBreakpoints(validateAutomation({ pan: { enabled: true, points } }), 0.25);
-    for (let t = 0; t < 10; t += 0.003) expect(valueAt(after, t), `at ${t}`).toBeCloseTo(valueAt(before, t), 3);
+    for (let t = 0; t < 10; t += 0.003) expect(valueAt(after, t), `at ${t}`).toBeCloseTo(valueAt(before, t), 6);
   }
   for (const period of AUTO_PAN_LIMITS.period) {
     const largest = auto({ period, cycles: AUTO_PAN_LIMITS.cycles[1] });

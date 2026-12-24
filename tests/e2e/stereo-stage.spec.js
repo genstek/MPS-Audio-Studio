@@ -174,3 +174,30 @@ test('LAS-260: 24 stems with the same name stay separate on the stage', async ({
   const stems = await saved(ui, page);
   expect(stems.map((s, i) => [i + 1, s.pan, s.depth.enabled]).filter(([, pan, on]) => pan !== 0 || on)).toEqual([[17, expect.closeTo(0.5, 1), true]]);
 });
+
+test('undo of a recorded move gives back Manual lanes and a depth that was off; arrow keys can be undone at once; a recalled session starts without old steps', async ({ page }) => {
+  const ui = await openStems(page, [['lead.wav', wav(8, 440)]]);
+  const original = await saved(ui, page);
+  await ui.point(/lead\.wav/).focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await ui.button('Undo move').click();
+  expect((await saved(ui, page))[0].pan).toBe(0);
+  await ui.button('Redo move').click();
+  expect((await saved(ui, page))[0].pan).toBeCloseTo(0.1, 6);
+  await ui.button('Undo move').click();
+  await ui.button('Record moves').click();
+  await ui.dialog.getByRole('button', { name: 'Play', exact: true }).click();
+  await ui.area.scrollIntoViewIfNeeded();
+  await dragBy(page, ui, /lead\.wav/, 0.5, 0.5, { steps: 12 });
+  await expect.poll(async () => (await saved(ui, page))[0].depth.enabled).toBe(true);
+  await ui.button('Undo move').click();
+  const [undone] = await saved(ui, page);
+  expect(undone.depth.enabled).toBe(false);
+  expect(undone.automation).toEqual(original[0].automation);
+  await expect(ui.button('Redo move')).toBeEnabled();
+  const [download] = await Promise.all([page.waitForEvent('download'), ui.dialog.getByRole('button', { name: 'Save session file' }).click()]);
+  await ui.dialog.getByLabel('Load stem session file').setInputFiles({ name: 's.json', mimeType: 'application/json', buffer: readFileSync(await download.path()) });
+  await expect(ui.dialog.getByText('Recalled 1 of 1 stems')).toBeVisible();
+  await expect(ui.button('Redo move')).toBeDisabled();
+});

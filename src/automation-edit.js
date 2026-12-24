@@ -1,15 +1,10 @@
 // Edits of one automation lane (LAS-257), as pure functions on its points. The rule they share: an
 // edit limited to a time range never changes the lane outside that range.
-import { autoPanEnd, autoPanPoints, laneBreakpoints, LANES, MAX_POINTS, STEP_SECONDS, valueAt } from './dsp/stem-automation.js';
+import { AUTO_PAN_LIMITS, LANES, laneValue, MAX_POINTS, micro, replaceRange, STEP_SECONDS } from './dsp/stem-automation.js';
+
+export { autoPanToPoints, laneValue, replaceRange } from './dsp/stem-automation.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const micro = v => Math.round(v * 1e6) / 1e6; // whole microseconds keep files and time fields readable
-
-// A lane's value at a time whether it is on or not; `fallback` (the static setting) when it is empty.
-export function laneValue(points, time, fallback) {
-  const breakpoints = laneBreakpoints({ enabled: true, points });
-  return breakpoints ? valueAt(breakpoints, time) : fallback;
-}
 
 // Adds a point, or sets the value of the one already there (closer than one step).
 // Returns { points, index }.
@@ -32,29 +27,6 @@ export function movePoint(points, index, change, lane) {
 }
 
 export const deletePoint = (points, index) => points.filter((_, i) => i !== index);
-
-// Replaces what the lane does between `from` and `to` with `take` (points inside the range; empty:
-// clear it). The lane gets a point at each end with the value it had there, so nothing outside moves.
-export function replaceRange(points, from, to, take, fallback) {
-  const before = points.filter(p => p.time < from);
-  const after = points.filter(p => p.time > to);
-  // Keep one step from the neighbours that stay; the range only ever gets shorter.
-  const start = micro(Math.max(0, from, before.length ? before.at(-1).time + STEP_SECONDS : 0));
-  const end = micro(after.length ? Math.min(to, after[0].time - STEP_SECONDS) : to);
-  if (end - start < 2 * STEP_SECONDS) return points;
-  const inside = take.filter(p => p.time >= start + STEP_SECONDS - 1e-9 && p.time <= end - STEP_SECONDS + 1e-9)
-    .filter((p, i, list) => i === 0 || p.time - list[i - 1].time >= STEP_SECONDS - 1e-9);
-  // Past `to` the old segment goes on, so its end point keeps the way it moved: still holding, or a line.
-  const last = points.filter(p => p.time <= end).at(-1);
-  const holding = last?.curve === 'hold' && after.length > 0 && end <= after[0].time - STEP_SECONDS + 1e-9;
-  return [
-    ...before,
-    { time: start, value: laneValue(points, start, fallback), curve: 'linear' },
-    ...inside,
-    { time: end, value: laneValue(points, end, fallback), curve: holding ? 'hold' : 'linear' },
-    ...after,
-  ];
-}
 
 // The points between two times, for the clipboard: times count from `from`, and both ends are included
 // with the value the lane has there.
@@ -111,8 +83,16 @@ export function applyTake(points, samples, lane, fallback) {
   return replaceRange(points, shifted[0].time - STEP_SECONDS, shifted.at(-1).time + STEP_SECONDS, shifted, fallback);
 }
 
-// Auto Pan written out as points (LAS-258): the same line, now editable one point at a time.
-export const autoPanToPoints = (points, settings, fallback) => replaceRange(points, settings.from, autoPanEnd(settings), autoPanPoints(settings), fallback);
+// Settings that make Auto Pan fill a time range exactly: the number of repeats stays if the length of a
+// cycle allows it, else the nearest number that does. null when no setting can fill it.
+export function fitAutoPan({ cycles }, { from, to }) {
+  const length = to - from;
+  const [shortest, longest] = AUTO_PAN_LIMITS.period, [fewest, most] = AUTO_PAN_LIMITS.cycles;
+  if (length < shortest * fewest || length > longest * most) return null;
+  const least = Math.ceil((2 * length) / longest) / 2, greatest = Math.floor((2 * length) / shortest) / 2;
+  const fitted = clamp(cycles, Math.max(fewest, least), Math.min(most, Math.max(fewest, greatest)));
+  return { from, cycles: fitted, period: clamp(length / fitted, shortest, longest) };
+}
 
 // Records a control gesture against session time (the audio clock). change() at every new value,
 // finish() at the release; both return nothing until finish() gives the samples. Values are kept until
@@ -142,9 +122,26 @@ export function createTake(range = null) {
   };
 }
 
-// Undo and redo of edits, one timeline per stem and lane, apart from the mixer's own history. A step
-// holds what the lane consists of (its points, and Auto Pan). Switching a lane on or off is not an edit. A lane changed from elsewhere (a recalled session) drops
-// the steps that no longer fit it.
+// Tells whether playback simply ran on since the last look, or was moved to another place: a gesture
+// must not be recorded over time it did not play through. `clock` counts seconds.
+const JUMP_BACK = 0.2, JUMP_AHEAD = 0.25; // the position shown is a little old, and timers can be late
+export function createFollower(position, clock = () => performance.now() / 1000) {
+  let seen = { position, at: clock() };
+  return {
+    last: () => seen.position,
+    ranOn(next) {
+      const at = clock();
+      if (next < seen.position - JUMP_BACK || next > seen.position + (at - seen.at) + JUMP_AHEAD) return false;
+      if (next > seen.position) seen = { position: next, at };
+      return true;
+    },
+  };
+}
+
+// Undo and redo of edits, one timeline per stem and lane, apart from the mixer's own history. A state is
+// what the lane consists of (its points, and Auto Pan). Switching a lane on or off is not an edit, but an
+// edit that switched it takes that back too: `switched` is then { before, after } and the state to go to
+// has `enabled`. A lane changed from elsewhere (a recalled session) drops the steps that no longer fit it.
 export function createEditHistory(limit = 100) {
   const lanes = new Map();
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -157,17 +154,19 @@ export function createEditHistory(limit = 100) {
   };
   return {
     can: (key, state) => { const { past, future } = get(key, state); return { undo: past.length > 0, redo: future.length > 0 }; },
-    record(key, before, after) {
+    record(key, before, after, switched = null) {
       const entry = get(key, before);
-      lanes.set(key, { now: after, past: [...entry.past, before].slice(-limit), future: [] });
+      lanes.set(key, { now: after, past: [...entry.past, { before, after, switched }].slice(-limit), future: [] });
     },
     // The state to go back or forward to, or null.
     step(key, state, direction) {
       const { past, future } = get(key, state);
-      const target = direction === 'undo' ? past.at(-1) : future[0];
-      if (!target) return null;
-      lanes.set(key, direction === 'undo' ? { now: target, past: past.slice(0, -1), future: [state, ...future] } : { now: target, past: [...past, state], future: future.slice(1) });
-      return target;
+      const back = direction === 'undo';
+      const edit = back ? past.at(-1) : future[0];
+      if (!edit) return null;
+      const side = back ? 'before' : 'after';
+      lanes.set(key, { now: edit[side], past: back ? past.slice(0, -1) : [...past, edit], future: back ? [edit, ...future] : future.slice(1) });
+      return edit.switched ? { ...edit[side], enabled: edit.switched[side] } : edit[side];
     },
   };
 }
@@ -183,13 +182,14 @@ export function writeLane(store, stem, lane, { autoPan, ...patch }) {
 
 // One finished edit, one undo step. A lane that had no points yet also starts playing. Returns the
 // step ({ before, after }), or null when nothing changed.
-export function editLane(store, history, stem, lane, points, more = {}) {
+export function editLane(store, history, stem, lane, points, { enabled, ...more } = {}) {
   const before = laneState(stem.automation, lane);
-  if (JSON.stringify({ ...before, points, ...more }) === JSON.stringify(before)) return null;
-  const starts = !before.points.length && points.length > 0;
-  writeLane(store, stem, lane, { points, enabled: stem.automation[lane].enabled || starts, ...more });
+  const was = stem.automation[lane].enabled;
+  const plays = enabled ?? (was || (!before.points.length && points.length > 0));
+  if (plays === was && JSON.stringify({ ...before, points, ...more }) === JSON.stringify(before)) return null;
+  writeLane(store, stem, lane, { points, enabled: plays, ...more });
   const after = laneState(store.getStems().find(s => s.id === stem.id).automation, lane);
-  history.record(`${stem.trackId}:${lane}`, before, after);
+  history.record(`${stem.trackId}:${lane}`, before, after, plays === was ? null : { before: was, after: plays });
   return { before, after };
 }
 
