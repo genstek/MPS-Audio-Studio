@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { defaultChain, editBand } from '../../src/dsp/chain-params.js';
+import { defaultAutomation } from '../../src/dsp/stem-automation.js';
 import { bypassChain } from '../../src/dsp/stem-render.js';
 import { matchStems, parseStemSession, serializeStemSession } from '../../src/stem-session-file.js';
 
@@ -13,7 +14,7 @@ test('a stem session round-trips with every strip setting and chain', () => {
   const text = serializeStemSession(stems, defaultChain());
   const { master, stems: saved } = parseStemSession(text);
   expect(master).toEqual(defaultChain());
-  expect(saved).toEqual(stems.map(({ name, sha256, offset, gainDb, pan, mute, solo, chainLabel, params }) => ({ name, sha256, offset, gainDb, pan, mute, solo, chainLabel, chain: params, width: { enabled: false, width: 1, crossoverHz: 150 } }))); // files without a width load as off
+  expect(saved).toEqual(stems.map(({ name, sha256, offset, gainDb, pan, mute, solo, chainLabel, params }) => ({ name, sha256, offset, gainDb, pan, mute, solo, chainLabel, chain: params, trackId: null, width: { enabled: false, width: 1, crossoverHz: 150 }, automation: defaultAutomation() }))); // files without width or automation load as off
   expect(text).not.toMatch(/RIFF|data:audio/); // settings only
 });
 

@@ -1,6 +1,7 @@
 import { renderChain } from './chain.js';
 import { defaultChain, validateChain } from './chain-params.js';
 import { resample, resampledFrames } from './resample.js';
+import { frameValues, laneBreakpoints, validateAutomation } from './stem-automation.js';
 import { applyStemWidth, measureLowBand, measureStereo, validateStemWidth } from './stem-width.js';
 
 // Offline stem master (LAS-35): the same signal path as the live stem session (LAS-34), computed
@@ -36,6 +37,23 @@ export function pan(channels, value) {
   return [left, right];
 }
 
+// The same law with one pan value per frame (LAS-256).
+export function panFrames(channels, values) {
+  const frames = channels[0].length;
+  const left = new Float32Array(frames), right = new Float32Array(frames);
+  const mono = channels.length === 1;
+  const [inLeft, inRight] = channels;
+  for (let n = 0; n < frames; n++) {
+    const value = values[n];
+    const angle = ((mono ? (value + 1) / 2 : value <= 0 ? value + 1 : value) * Math.PI) / 2;
+    const gl = Math.cos(angle), gr = Math.sin(angle);
+    if (mono) { left[n] = inLeft[n] * gl; right[n] = inLeft[n] * gr; }
+    else if (value <= 0) { left[n] = inLeft[n] + inRight[n] * gl; right[n] = inRight[n] * gr; }
+    else { left[n] = inLeft[n] * gl; right[n] = inRight[n] + inLeft[n] * gr; }
+  }
+  return [left, right];
+}
+
 export const audible = (stem, stems) => !stem.mute && (!stems.some(s => s.solo) || stem.solo);
 
 // Stems recorded at different rates (LAS-126): every stem is brought to the highest rate among them
@@ -62,7 +80,7 @@ export function unifyRates(stems, { bitDepth = 24, onProgress = () => {} } = {})
 }
 
 // stems: [{ name, sampleRate, channels: Float32Array[] (1 or 2), offsetFrames, gainDb, pan, mute,
-// solo, params (mps-chain) }]; master: mps-chain. Returns the combined master and each audible
+// solo, params (mps-chain), width, automation }]; master: mps-chain. Returns the combined master and each audible
 // strip's output (after its chain, gain, pan and offset; before the master), all session-long.
 export function renderStemMix({ stems, master, masterOnly = false, onProgress = () => {} }) {
   if (!stems.length) throw new StemRenderError('Add stems first.');
@@ -82,8 +100,14 @@ export function renderStemMix({ stems, master, masterOnly = false, onProgress = 
     const processed = renderChain(validateChain(stem.params), padded, sampleRate).channels;
     const gain = dbToGain(stem.gainDb);
     const width = validateStemWidth(stem.width);
-    const widened = applyStemWidth(processed.map(channel => channel.map(v => v * gain)), width, sampleRate);
-    const [left, right] = pan(widened, stem.pan);
+    // Automated lanes (LAS-256) are read in session time, so a stem's offset does not move them.
+    const automation = validateAutomation(stem.automation);
+    const [panLane, widthLane] = [automation.pan, automation.width].map(lane => {
+      const breakpoints = laneBreakpoints(lane);
+      return breakpoints && frameValues(breakpoints, processed[0].length, stem.offsetFrames, sampleRate);
+    });
+    const widened = applyStemWidth(processed.map(channel => channel.map(v => v * gain)), width, sampleRate, widthLane);
+    const [left, right] = panLane ? panFrames(widened, panLane) : pan(widened, stem.pan);
     // Sum in the same order for both paths. A mixdown needs no per-strip buffers or WAVs.
     for (let n = 0; n < left.length; n++) {
       bus[0][n + stem.offsetFrames] += left[n];

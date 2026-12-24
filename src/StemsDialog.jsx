@@ -10,7 +10,8 @@ import { startRender } from './render-client.js';
 import { MAX_AUDIO_FILE_LABEL } from './file-limits.js';
 import { MasterLevel } from './MasterLevel.jsx';
 import { MAX_STEMS } from './stem-session.js';
-import { matchStems, parseStemSession, serializeStemSession } from './stem-session-file.js';
+import { describeAutomation } from './dsp/stem-automation.js';
+import { applyStrip, matchStems, parseStemSession, serializeStemSession } from './stem-session-file.js';
 
 const download = downloadBlob;
 // A settings file for one stem: an mps-chain settings file or an mps-preset file.
@@ -198,13 +199,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
     const session = engine.current.stemSession();
     const { matched, missing } = matchStems(saved.stems, session.stems());
     for (const { loadedId, saved: entry } of matched) {
-      session.setOffset(loadedId, entry.offset);
-      session.setGain(loadedId, entry.gainDb);
-      session.setPan(loadedId, entry.pan);
-      session.setWidth(loadedId, entry.width);
-      session.setMute(loadedId, entry.mute);
-      session.setSolo(loadedId, entry.solo);
-      await session.setChain(loadedId, entry.chain, entry.chainLabel);
+      await applyStrip(session, loadedId, entry);
     }
     chain.replace(saved.master);
     setMessage(`Recalled ${matched.length} of ${saved.stems.length} stems and the master chain.${missing.length ? ` Not loaded (no stem with the same checksum): ${missing.join(', ')}.` : ''}`);
@@ -295,6 +290,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
                       <button type="button" disabled={!stem.widthApplies} onClick={() => act('setWidth', stem.id, { enabled: false, width: 1, crossoverHz: 150 })} aria-label={`Reset width of ${stem.name}`}>Reset width</button>
                       {!stem.widthApplies && <span className="fine-print">Mono stem: no side signal, so width has no effect.</span>}
                     </span>
+                    {describeAutomation(stem.automation) && <span className="fine-print">Automation: {describeAutomation(stem.automation)}. While on, it replaces the slider value.</span>}
                     <label>Offset (ms)<input type="number" min="0" max="600000" step="1" value={Math.round(stem.offset * 1000 * 1000) / 1000} onChange={e => act('setOffset', stem.id, Math.max(0, Number(e.target.value) / 1000))} /></label>
                     <span className="stem-toggles">
                       <button type="button" aria-pressed={stem.mute} onClick={() => act('setMute', stem.id, !stem.mute)}>Mute</button>

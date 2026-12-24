@@ -62,17 +62,20 @@ export const lr2Highpass = (input, frequency, sampleRate) => biquadProcess(input
 
 // channels: Float32Array[] (1 or 2) of the stem after its chain and gain. Returns the channels
 // unchanged (the same arrays) when the stage is off, neutral or the stem is mono.
-export function applyStemWidth(channels, settings, sampleRate) {
+// widths (LAS-256): the automated width of every frame, used instead of settings.width while the
+// stage is on.
+export function applyStemWidth(channels, settings, sampleRate, widths = null) {
   const params = validateStemWidth(settings);
-  if (channels.length !== 2 || isNeutralWidth(params)) return channels;
+  if (channels.length !== 2 || (widths ? !params.enabled : isNeutralWidth(params))) return channels;
   const [left, right] = channels;
   const frames = left.length;
   const side = new Float64Array(frames);
   for (let n = 0; n < frames; n++) side[n] = (left[n] - right[n]) / 2;
   const high = lr2Highpass(side, params.crossoverHz, sampleRate);
-  const [direct, filtered] = deltaGains(params);
+  let [direct, filtered] = deltaGains(params);
   const outLeft = new Float32Array(frames), outRight = new Float32Array(frames);
   for (let n = 0; n < frames; n++) {
+    if (widths) { direct = Math.min(0, widths[n] - 1); filtered = Math.max(0, widths[n] - 1); }
     const delta = direct * side[n] + filtered * high[n];
     outLeft[n] = left[n] + delta;
     outRight[n] = right[n] - delta;

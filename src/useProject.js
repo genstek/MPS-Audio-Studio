@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { defaultChain } from './dsp/chain-params.js';
+import { applyStrip } from './stem-session-file.js';
 import { audioFileSizeProblem } from './file-limits.js';
 import { PROJECT_FILE_LIMIT, PROJECT_SCHEMA, PROJECT_VERSION, adoptMediaIdentity, fileNameFor, mediaIdentity, parseProject, projectKey, savedMediaIdentity, serializeProject, sha256Hex } from './project.js';
 
@@ -21,7 +22,7 @@ const PICKER_TYPES = [{ description: 'MPS project', accept: { 'application/json'
 const layoutOf = windows => Object.fromEntries(Object.entries(windows).filter(([, w]) => w.position).map(([name, w]) => [name, { open: Boolean(w.open), x: w.position.x, y: w.position.y }]));
 const windowsFrom = layout => Object.fromEntries(Object.entries(layout).map(([name, w], i) => [name, { open: w.open, position: { x: w.x, y: w.y }, z: i + 1, focusRequest: 0 }]));
 const withoutSlot = stem => { const copy = { ...stem }; delete copy.slot; return copy; };
-const stemKeyOf = s => ({ name: s.name, sha256: s.sha256, offset: s.offset, gainDb: s.gainDb, pan: s.pan, mute: s.mute, solo: s.solo, chainLabel: s.chainLabel, params: s.params ?? s.chain, width: s.width });
+const stemKeyOf = s => ({ name: s.name, sha256: s.sha256, offset: s.offset, gainDb: s.gainDb, pan: s.pan, mute: s.mute, solo: s.solo, chainLabel: s.chainLabel, params: s.params ?? s.chain, width: s.width, automation: s.automation });
 
 function downloadText(text, name) {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
@@ -72,7 +73,7 @@ export function useProject({ engine, chain, listening, listen, windows, setWindo
     return { name: currentFile.name, size: currentFile.size, sha256: sha, duration: track?.duration ?? null, sampleRate: track?.sampleRate ?? null, channels: track?.channels ?? null };
   }
   const stemEntries = () => [
-    ...stems.map(s => ({ name: s.name, size: s.file?.size ?? 0, sha256: s.sha256, duration: s.duration, sampleRate: s.fileSampleRate, channels: s.fileChannels, offset: s.offset, gainDb: s.gainDb, pan: s.pan, mute: s.mute, solo: s.solo, chainLabel: s.chainLabel, chain: s.params, width: s.width })),
+    ...stems.map(s => ({ name: s.name, trackId: s.trackId, size: s.file?.size ?? 0, sha256: s.sha256, duration: s.duration, sampleRate: s.fileSampleRate, channels: s.fileChannels, offset: s.offset, gainDb: s.gainDb, pan: s.pan, mute: s.mute, solo: s.solo, chainLabel: s.chainLabel, chain: s.params, width: s.width, automation: s.automation })),
     ...(missing?.stems ?? []).map(withoutSlot), // the slot is only for relinking, not saved
   ];
 
@@ -165,7 +166,7 @@ export function useProject({ engine, chain, listening, listen, windows, setWindo
     if (!file) return;
     let doc;
     try {
-      if (file.size > PROJECT_FILE_LIMIT) throw new Error('Project files hold settings only; this file is over 5 MiB.');
+      if (file.size > PROJECT_FILE_LIMIT) throw new Error('Project files hold settings only; this file is over 16 MiB.');
       doc = parseProject(await file.text());
     } catch (failure) {
       setProblem(`${file.name}: ${failure.message} Nothing was changed.`);
@@ -203,13 +204,7 @@ export function useProject({ engine, chain, listening, listen, windows, setWindo
       } else {
         const session = await engine.current.openStems();
         const id = await engine.current.addStem(file);
-        session.setOffset(id, entry.offset);
-        session.setGain(id, entry.gainDb);
-        session.setPan(id, entry.pan);
-        session.setWidth(id, entry.width);
-        session.setMute(id, entry.mute);
-        session.setSolo(id, entry.solo);
-        await session.setChain(id, entry.chain, entry.chainLabel);
+        await applyStrip(session, id, entry);
         setStems(session.stems());
         setMissing(m => (m ? { ...m, stems: m.stems.filter(s => s.slot !== entry.slot) } : m)); // only the strip restored
       }
