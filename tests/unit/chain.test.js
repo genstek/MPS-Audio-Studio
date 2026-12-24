@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  BANDS_PER_CHANNEL, BAND_TYPES, CHAIN_VERSION, ChainParamsError, defaultChain, editBand, parseChain, resolveForSampleRate, serializeChain, setEqMode, validateChain,
+  BANDS_PER_CHANNEL, BAND_TYPES, CHAIN_VERSION, ChainParamsError, defaultBandDynamic, defaultChain, editBand, parseChain, resolveForSampleRate, serializeChain, setEqMode, validateChain,
 } from '../../src/dsp/chain-params.js';
 import { createChain, renderChain } from '../../src/dsp/chain.js';
 import { designBand, isStable } from '../../src/dsp/eq-design.js';
@@ -36,7 +36,7 @@ describe('LAS-27 chain settings schema', () => {
     const text = serializeChain(params);
     expect(parseChain(text)).toEqual(params);
     expect(serializeChain(parseChain(text))).toBe(text); // stable text
-    expect(JSON.parse(text)).toMatchObject({ schema: 'mps-chain', version: 4, order: ['eq', 'deEsser', 'compressor', 'space', 'limiter'], space: { enabled: false } });
+    expect(JSON.parse(text)).toMatchObject({ schema: 'mps-chain', version: 5, order: ['eq', 'deEsser', 'compressor', 'space', 'limiter'], space: { enabled: false } });
   });
 
   test('every band keeps its own frequency, gain, Q and type in the serialised text', () => {
@@ -44,8 +44,8 @@ describe('LAS-27 chain settings schema', () => {
     params = editBand(params, 'left', 3, { enabled: true, type: 'low-shelf', frequency: 120, gain: -4.5, q: 0.8 });
     params = editBand(params, 'right', 23, { enabled: true, type: 'high-pass', frequency: 19000, gain: 0, q: 12 });
     const reloaded = parseChain(serializeChain(params));
-    expect(reloaded.eq.left[3]).toEqual({ enabled: true, type: 'low-shelf', frequency: 120, gain: -4.5, q: 0.8 });
-    expect(reloaded.eq.right[23]).toEqual({ enabled: true, type: 'high-pass', frequency: 19000, gain: 0, q: 12 });
+    expect(reloaded.eq.left[3]).toEqual({ enabled: true, type: 'low-shelf', frequency: 120, gain: -4.5, q: 0.8, dynamic: defaultBandDynamic() });
+    expect(reloaded.eq.right[23]).toEqual({ enabled: true, type: 'high-pass', frequency: 19000, gain: 0, q: 12, dynamic: defaultBandDynamic() });
     expect(reloaded.eq.right[3].enabled).toBe(false);
   });
 

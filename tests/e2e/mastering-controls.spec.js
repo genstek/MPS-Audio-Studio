@@ -62,7 +62,7 @@ test('LAS-28: an EQ edit reaches the preview chain and the exported WAV; undo an
   await ui.eq.getByLabel('Band 11 on').check();
   await typeValue(ui.eq.getByRole('spinbutton', { name: 'Frequency (Hz)' }), 1000);
   await typeValue(ui.eq.getByRole('spinbutton', { name: 'Gain (dB)' }), 6);
-  await expect.poll(async () => (await lastChainParams(page))?.eq.left[10]).toEqual({ enabled: true, type: 'bell', frequency: 1000, gain: 6, q: 1 });
+  await expect.poll(async () => (await lastChainParams(page))?.eq.left[10]).toMatchObject({ enabled: true, type: 'bell', frequency: 1000, gain: 6, q: 1 });
   expect((await lastChainParams(page)).eq.right[10].gain).toBe(6); // Link: both channels
   await expect(ui.mixer.getByText('1 band · Link')).toBeVisible();
 
@@ -209,7 +209,7 @@ test('LAS-28: settings files and snapshots round-trip; an invalid file changes n
   const download = page.waitForEvent('download');
   await settings.getByRole('link', { name: 'Download settings (.json)' }).click();
   const saved = JSON.parse(readFileSync(await (await download).path(), 'utf8'));
-  expect(saved).toMatchObject({ schema: 'mps-chain', version: 4, compressor: { enabled: true, threshold: -24 }, space: { enabled: false } });
+  expect(saved).toMatchObject({ schema: 'mps-chain', version: 5, compressor: { enabled: true, threshold: -24 }, space: { enabled: false } });
 
   const invalid = { ...saved, compressor: { ...saved.compressor, ratio: 99 } };
   await settings.getByLabel('Load settings file').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(invalid)) });

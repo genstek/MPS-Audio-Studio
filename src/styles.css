@@ -278,6 +278,9 @@ footer > button.link { flex: none; min-height: 0; font-size: inherit; line-heigh
 .eq-grid text { fill: #8a96a0; font-size: 10px; text-anchor: middle; }
 .eq-grid text[text-anchor='end'] { text-anchor: end; }
 .eq-curve { fill: none; stroke: #d7af6c; stroke-width: 2; }
+.eq-curve.range { stroke-dasharray: 2 4; opacity: .7; }
+.eq-curve.live { stroke: #7cb8ff; stroke-width: 1.5; }
+.dynamic-reading { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 13ch; }
 .eq-curve.other { stroke: #80d1e0; stroke-dasharray: 5 4; opacity: .7; }
 .eq-point { fill: #1c2329; stroke: #d7af6c; stroke-width: 2; cursor: grab; }
 .eq-point.selected { fill: #d7af6c; }

@@ -84,7 +84,7 @@ test('LAS-33: save a customised chain as a preset, reload, apply it exactly, ren
   await ui.dialog.getByLabel('Preset name').fill('Night drive');
   await ui.dialog.getByRole('button', { name: 'Save current settings as preset' }).click();
   await expect(ui.status).toHaveText('Saved the preset “Night drive”.');
-  await expect(ui.item('Night drive')).toContainText('saved settings · chain v4'); // schema v4 since the de-esser (#56)
+  await expect(ui.item('Night drive')).toContainText('saved settings · chain v5'); // schema v5 since the dynamic EQ (#56)
   for (const [width, height] of [[360, 780], [1280, 720]]) {
     await page.setViewportSize({ width, height });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width}px: no horizontal page scroll`).toBe(true);
@@ -185,7 +185,7 @@ test('LAS-33: preferences stay apart from reference targets, either can be reset
   await page.screenshot({ path: testInfo.outputPath('proposal-preferences-1280x720.png') });
   await panel.getByRole('button', { name: 'Preview proposal' }).click();
   const bells = params => params.eq.left.filter((band, i) => band.enabled && i < 22).length;
-  await expect.poll(async () => (await lastChainParams(page))?.eq.left[23]).toEqual({ enabled: true, type: 'high-shelf', frequency: 8000, q: 0.707, gain: 2 });
+  await expect.poll(async () => (await lastChainParams(page))?.eq.left[23]).toMatchObject({ enabled: true, type: 'high-shelf', frequency: 8000, q: 0.707, gain: 2 });
   const referenceBells = bells(await lastChainParams(page));
   expect(referenceBells).toBeGreaterThan(0);
   // Reference targets off: only the preference shelf plays. Back on: both.

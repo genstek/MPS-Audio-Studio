@@ -21,9 +21,21 @@ async function renderBothWays(page, { channels, sampleRate, seconds, settings })
       chainParams = params.validateChain({ ...chainParams, compressor: { ...chainParams.compressor, enabled: true, threshold: -30, ratio: 4, attack: 5, release: 80, mode: settings, sidechainHpHz: 150 } });
     }
     if (params.DE_ESSER_MODES.includes(settings)) chainParams = params.validateChain({ ...chainParams, deEsser: { ...chainParams.deEsser, enabled: true, mode: settings, thresholdDb: -40, rangeDb: 12 } });
+    if (settings.startsWith('dynamic-')) {
+      const band = (index, type, frequency, dynamic) => { chainParams = params.editBand(chainParams, 'left', index, { enabled: true, type, frequency, dynamic: { ...params.defaultBandDynamic(), enabled: true, stereo: settings.slice(8), ...dynamic } }); };
+      band(0, 'low-shelf', 250, { thresholdDb: -30, rangeDb: -10 });
+      band(1, 'bell', 2000, { thresholdDb: -40, rangeDb: 6, attackMs: 1, releaseMs: 40 });
+      band(2, 'high-shelf', 7000, { thresholdDb: -40, rangeDb: -8, attackMs: 3 });
+    }
     const frames = Math.round(seconds * sampleRate);
     const input = [Float32Array.from(noise({ seconds, rate: sampleRate, amplitude: 0.6, seed: 5 })), Float32Array.from(sine({ frequency: 220, dbfs: -6, seconds, rate: sampleRate }))].slice(0, channels);
     const offline = renderChain(chainParams, input, sampleRate);
+    // How far the moving bands take the sound from the same bands at rest.
+    let moved = 0;
+    if (settings.startsWith('dynamic-')) {
+      const still = renderChain(params.validateChain({ ...chainParams, eq: { ...chainParams.eq, left: chainParams.eq.left.map(b => ({ ...b, dynamic: undefined })), right: chainParams.eq.right.map(b => ({ ...b, dynamic: undefined })) } }), input, sampleRate);
+      offline.channels.forEach((channel, c) => channel.forEach((v, n) => { moved = Math.max(moved, Math.abs(v - still.channels[c][n])); }));
+    }
 
     const context = new OfflineAudioContext({ numberOfChannels: channels, length: frames + 2048, sampleRate });
     const buffer = new AudioBuffer({ numberOfChannels: channels, length: frames, sampleRate });
@@ -43,7 +55,7 @@ async function renderBothWays(page, { channels, sampleRate, seconds, settings })
         peak = Math.max(peak, Math.abs(offline.channels[c][n]));
       }
     }
-    return { latency: chain.latency, offlineLatency: offline.latency, largest, peak, renderMs, warnings: chain.warnings, limited: offline.meters.maxLimiterGainReductionDb, compressed: offline.meters.maxCompressorGainReductionDb, deEssed: offline.meters.maxDeEsserGainReductionDb };
+    return { latency: chain.latency, offlineLatency: offline.latency, largest, peak, renderMs, warnings: chain.warnings, limited: offline.meters.maxLimiterGainReductionDb, compressed: offline.meters.maxCompressorGainReductionDb, deEssed: offline.meters.maxDeEsserGainReductionDb, moved };
   }, { channels, sampleRate, seconds, settings });
 }
 
@@ -74,6 +86,16 @@ for (const [mode, channels, sampleRate] of [['split', 2, 44100], ['wideband', 2,
     await page.goto('/');
     const result = await renderBothWays(page, { channels, sampleRate, seconds: 2, settings: mode });
     expect(result.deEssed).toBeGreaterThan(3); // it was working
+    expect(result.latency).toBe(result.offlineLatency);
+    expect(result.largest).toBeLessThanOrEqual(1e-6);
+  });
+}
+
+for (const [stereo, channels, sampleRate] of [['link', 2, 48000], ['lr', 2, 96000], ['ms', 2, 44100], ['link', 1, 48000]]) {
+  test(`#56: dynamic EQ bands (${stereo}) sound the same live and offline (${channels} ch, ${sampleRate} Hz)`, async ({ page }) => {
+    await page.goto('/');
+    const result = await renderBothWays(page, { channels, sampleRate, seconds: 2, settings: `dynamic-${stereo}` });
+    expect(result.moved).toBeGreaterThan(0.1); // they were moving
     expect(result.latency).toBe(result.offlineLatency);
     expect(result.largest).toBeLessThanOrEqual(1e-6);
   });

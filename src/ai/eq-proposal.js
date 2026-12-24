@@ -123,7 +123,8 @@ export function mergeEqProposal(chain, proposal, { sampleRate = 48000 } = {}) {
       at = next.left.findIndex((_, b) => slots.every(s => free(next[s][b]) && !taken[s].has(b)) && !reserved.has(b));
       if (at < 0) fail(`Edit ${i + 1}: no free EQ band is left; free a band or choose an existing one.`, 'no-free-band');
     }
-    for (const s of slots) { next[s][at] = { ...band }; taken[s].add(at); }
+    // A named band keeps its dynamic settings (an edit cannot change them); a free one starts static.
+    for (const s of slots) { next[s][at] = index === null ? { ...band } : { ...band, dynamic: next[s][at].dynamic }; taken[s].add(at); }
   });
   const merged = validateChain({ ...base, eq: { ...base.eq, left: next.left, right: next.right } });
   guardEq(base, merged, sampleRate);

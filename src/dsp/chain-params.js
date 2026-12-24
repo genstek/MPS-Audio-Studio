@@ -5,8 +5,9 @@
 // presets, stem sessions) are upgraded with Space switched off, so they sound exactly as before.
 // Version 3 adds the compressor's mode and detector high-pass; earlier settings get the compressor they had.
 // Version 4 adds the de-esser between EQ and compressor, switched off in earlier settings.
+// Version 5 adds `dynamic` to every EQ band, switched off in earlier settings.
 export const CHAIN_SCHEMA = 'mps-chain';
-export const CHAIN_VERSION = 4;
+export const CHAIN_VERSION = 5;
 export const CHAIN_ORDER = ['eq', 'deEsser', 'compressor', 'space', 'limiter'];
 const CHAIN_ORDER_V1 = ['eq', 'compressor', 'limiter'];
 const CHAIN_ORDER_V2 = ['eq', 'compressor', 'space', 'limiter']; // also version 3
@@ -37,6 +38,9 @@ export const BOUNDS = {
   rangeDb: [0, 24], // dB, the most the de-esser takes away
   deEsserAttack: [0.5, 50], // ms
   deEsserRelease: [10, 500], // ms
+  dynamicRange: [-18, 18], // dB, the most a dynamic EQ band adds to (or takes from) its gain
+  dynamicAttack: [0.5, 200], // ms
+  dynamicRelease: [10, 2000], // ms
   mix: [0, 100], // % wet (Space)
   preDelay: [0, 200], // ms
   decay: [0.2, 10], // s, time for the reverb to fall by 60 dB (RT60) at low frequencies
@@ -50,6 +54,9 @@ export const SPACE_PRESETS = {
   Hall: { mix: 22, preDelay: 30, decay: 2.6, damping: 35 },
   Plate: { mix: 20, preDelay: 5, decay: 1.6, damping: 15 },
 };
+// What a dynamic band does is described and measured in docs/audio-engineering/DYNAMIC_EQ.md.
+export const DYNAMIC_STEREO = ['link', 'lr', 'ms'];
+export const defaultBandDynamic = () => ({ enabled: false, thresholdDb: -30, rangeDb: -6, attackMs: 10, releaseMs: 150, stereo: 'link' });
 export const DE_ESSER_MODES = ['split', 'wideband'];
 export const defaultDeEsser = () => ({ enabled: false, mode: 'split', detectHz: 6500, detectQ: 1, thresholdDb: -30, rangeDb: 6, attackMs: 1, releaseMs: 80 });
 export const defaultSpace = () => ({ enabled: false, mix: 20, preDelay: 20, decay: 1.8, damping: 40 });
@@ -68,6 +75,8 @@ const MIGRATIONS = {
     checkOrder(params.order, CHAIN_ORDER_V2);
     return { ...params, version: 4, order: [...CHAIN_ORDER], deEsser: defaultDeEsser() };
   },
+  // v4 → v5 (#56): a band without `dynamic` is a static band (see bands()).
+  4: params => ({ ...params, version: 5 }),
 };
 
 export class ChainParamsError extends Error {}
@@ -84,6 +93,7 @@ function defaultBands() {
     frequency: Number((30 * (16000 / 30) ** (i / (BANDS_PER_CHANNEL - 1))).toPrecision(4)),
     gain: 0,
     q: 1,
+    dynamic: defaultBandDynamic(),
   }));
 }
 
@@ -121,6 +131,21 @@ function object(value, where) {
   return value;
 }
 
+// A band without `dynamic` is a static band: earlier files, EQ section presets, and anything that writes
+// a plain filter (graphic bank, proposals).
+function bandDynamic(input, where) {
+  if (input === undefined) return defaultBandDynamic();
+  const dynamic = object(input, `${where} dynamic`);
+  return {
+    enabled: boolean(dynamic.enabled, `${where} dynamic enabled`),
+    thresholdDb: number(dynamic.thresholdDb, BOUNDS.threshold, `${where} dynamic threshold`),
+    rangeDb: number(dynamic.rangeDb, BOUNDS.dynamicRange, `${where} dynamic range`),
+    attackMs: number(dynamic.attackMs, BOUNDS.dynamicAttack, `${where} dynamic attack`),
+    releaseMs: number(dynamic.releaseMs, BOUNDS.dynamicRelease, `${where} dynamic release`),
+    stereo: oneOf(dynamic.stereo, DYNAMIC_STEREO, `${where} dynamic stereo`),
+  };
+}
+
 function bands(list, where) {
   if (!Array.isArray(list) || list.length !== BANDS_PER_CHANNEL) throw new ChainParamsError(`${where} must have exactly ${BANDS_PER_CHANNEL} bands.`);
   return list.map((band, i) => {
@@ -132,6 +157,7 @@ function bands(list, where) {
       frequency: number(band.frequency, BOUNDS.frequency, `${at} frequency`),
       gain: number(band.gain, BOUNDS.gain, `${at} gain`),
       q: number(band.q, BOUNDS.q, `${at} Q`),
+      dynamic: bandDynamic(band.dynamic, at),
     };
   });
 }
@@ -250,6 +276,6 @@ export function editBand(params, channel, index, changes) {
 // Switching to Link copies the left channel's bands to the right channel.
 export function setEqMode(params, mode) {
   const eq = { ...params.eq, mode };
-  if (mode === 'link') eq.right = eq.left.map(band => ({ ...band }));
+  if (mode === 'link') eq.right = eq.left.map(band => ({ ...band, dynamic: { ...band.dynamic } }));
   return validateChain({ ...params, eq });
 }
