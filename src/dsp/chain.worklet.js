@@ -24,9 +24,9 @@ class ChainProcessor extends AudioWorkletProcessor {
     this.port.onmessage = ({ data }) => {
       if (data.type === 'stop') { this.running = false; return; }
       // LAS-64: clear every state (reverb tail, limiter delay) when the track is removed or replaced.
-      if (data.type === 'reset') { this.chain.reset(); this.output.reset(); return; }
+      if (data.type === 'reset') { this.chain.reset(); this.forgetReadings(); return; }
       if (data.type === 'listen') { this.chain.setListen(data.on); return; } // the de-esser's band alone
-      if (data.type === 'meters') { this.sendMeters = data.enabled; this.output.reset(); return; }
+      if (data.type === 'meters') { this.sendMeters = data.enabled; this.forgetReadings(); return; }
       if (data.type !== 'params') return;
       try {
         this.chain.setParams(data.params);
@@ -37,6 +37,15 @@ class ChainProcessor extends AudioWorkletProcessor {
       }
     };
     this.port.postMessage({ type: 'ready', latency: this.chain.latency, warnings: this.chain.warnings });
+  }
+
+  // Nothing measured before a reset is posted after it.
+  forgetReadings() {
+    this.output.reset();
+    this.reading = null;
+    this.deEsserPeak = 0;
+    this.compressorPeak = 0;
+    this.limiterPeak = 0;
   }
 
   // Returning true keeps a processor computing, also after its node is disconnected and forgotten: only

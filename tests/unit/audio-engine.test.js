@@ -404,6 +404,35 @@ test('meters from the stage reach every listener until it unsubscribes', async (
   engine.dispose();
 });
 
+test('the stage that played last keeps the meters, so a tail after Pause is read', async () => {
+  const { engine, file, stages } = setup();
+  const heard = vi.fn();
+  engine.onMeters(heard);
+  await engine.load(file);
+  vi.stubGlobal('GainNode', vi.fn(function () { return { connect: node => node, disconnect: () => {}, gain: { value: 1 } }; }));
+  const session = await engine.openStems();
+  let playing = true;
+  vi.spyOn(session, 'playing').mockImplementation(() => playing);
+  const speaks = () => {
+    heard.mockClear();
+    stages[0].meters('track');
+    stages[1].meters('stems');
+    return heard.mock.calls.flat();
+  };
+  expect(speaks()).toEqual(['stems']);
+  playing = false; // paused: the reverb of the stems still sounds
+  expect(speaks()).toEqual(['stems']);
+  await engine.play();
+  expect(speaks()).toEqual(['track']);
+  engine.pause();
+  expect(speaks()).toEqual(['track']);
+  playing = true;
+  expect(speaks()).toEqual(['stems']);
+  engine.clearStems();
+  expect(speaks()).toEqual(['track']);
+  engine.dispose();
+});
+
 test('a stage built for a superseded import is disposed; a stage failure is reported clearly', async () => {
   const { engine, file, stages, createOutput } = setup();
   let release;

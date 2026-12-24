@@ -7,7 +7,7 @@ import { kWeighting } from './loudness.js';
 //   momentaryLufs   BS.1770 loudness of the last 400 ms        null until 400 ms were heard, or silent
 //   shortTermLufs   … of the last 3 s                          null until 3 s were heard, or silent
 //   truePeakDbtp    highest 4× oversampled peak in these 100 ms null when silent
-//   correlation     L/R of the last 400 ms, −1…1                null for mono or a silent side
+//   correlation     L/R of the last 400 ms, means removed, −1…1 null for mono or a silent side
 // It only reads the samples and allocates nothing while running, except the reading itself.
 export const HOP_SECONDS = 0.1;
 const MOMENTARY_HOPS = 4, SHORT_TERM_HOPS = 30;
@@ -23,12 +23,13 @@ export function createLiveMeters(sampleRate, channelCount) {
   const recent = Array.from({ length: channels }, () => new Float64Array(2 * TAPS));
   const weighted = new Float64Array(SHORT_TERM_HOPS); // K-weighted energy of each hop, all channels
   const cross = new Float64Array(MOMENTARY_HOPS), left = new Float64Array(MOMENTARY_HOPS), right = new Float64Array(MOMENTARY_HOPS);
+  const sumLeft = new Float64Array(MOMENTARY_HOPS), sumRight = new Float64Array(MOMENTARY_HOPS);
   const [B1, B2, B3] = BRANCHES;
-  let filled, hops, at, energy, lr, ll, rr, peak;
+  let filled, hops, at, energy, lr, ll, rr, l1, r1, peak;
 
   function reset() {
-    for (const list of [...filters, ...recent, weighted, cross, left, right]) list.fill(0);
-    filled = 0; hops = 0; at = 0; energy = 0; lr = 0; ll = 0; rr = 0; peak = 0;
+    for (const list of [...filters, ...recent, weighted, cross, left, right, sumLeft, sumRight]) list.fill(0);
+    filled = 0; hops = 0; at = 0; energy = 0; lr = 0; ll = 0; rr = 0; l1 = 0; r1 = 0; peak = 0;
   }
   reset();
 
@@ -37,15 +38,19 @@ export function createLiveMeters(sampleRate, channelCount) {
   function read() {
     weighted[hops % SHORT_TERM_HOPS] = energy;
     cross[hops % MOMENTARY_HOPS] = lr; left[hops % MOMENTARY_HOPS] = ll; right[hops % MOMENTARY_HOPS] = rr;
+    sumLeft[hops % MOMENTARY_HOPS] = l1; sumRight[hops % MOMENTARY_HOPS] = r1;
     hops += 1;
     const loudness = count => { const level = hops < count ? null : db(lastSum(weighted, count) / (count * hop)); return level === null || level < -120 ? null : level - 0.691; };
-    const energies = lastSum(left, MOMENTARY_HOPS) * lastSum(right, MOMENTARY_HOPS);
+    const heard = Math.min(hops, MOMENTARY_HOPS) * hop, meanLeft = lastSum(sumLeft, MOMENTARY_HOPS) / heard, meanRight = lastSum(sumRight, MOMENTARY_HOPS) / heard;
+    // What is left of a constant is rounding, not sound.
+    const spread = (list, mean) => { const total = lastSum(list, MOMENTARY_HOPS), rest = total - heard * mean * mean; return rest > 1e-9 * total ? rest : 0; };
+    const energies = spread(left, meanLeft) * spread(right, meanRight);
     const reading = {
       momentaryLufs: loudness(MOMENTARY_HOPS), shortTermLufs: loudness(SHORT_TERM_HOPS),
       truePeakDbtp: peak > 1e-6 ? 20 * Math.log10(peak) : null,
-      correlation: channels === 2 && energies > 1e-12 ? Math.max(-1, Math.min(1, lastSum(cross, MOMENTARY_HOPS) / Math.sqrt(energies))) : null,
+      correlation: channels === 2 && energies > 1e-12 ? Math.max(-1, Math.min(1, (lastSum(cross, MOMENTARY_HOPS) - heard * meanLeft * meanRight) / Math.sqrt(energies))) : null,
     };
-    filled = 0; energy = 0; lr = 0; ll = 0; rr = 0; peak = 0;
+    filled = 0; energy = 0; lr = 0; ll = 0; rr = 0; l1 = 0; r1 = 0; peak = 0;
     return reading;
   }
 
@@ -74,7 +79,7 @@ export function createLiveMeters(sampleRate, channelCount) {
         at = at + 1 === TAPS ? 0 : at + 1;
         if (channels === 2) {
           const l = Number.isFinite(input[0][n]) ? input[0][n] : 0, r = Number.isFinite(input[1][n]) ? input[1][n] : 0;
-          lr += l * r; ll += l * l; rr += r * r;
+          lr += l * r; ll += l * l; rr += r * r; l1 += l; r1 += r;
         }
         filled += 1;
         if (filled === hop) reading = read();
