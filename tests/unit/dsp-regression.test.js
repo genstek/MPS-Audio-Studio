@@ -5,8 +5,8 @@ import { PRESETS } from '../harness/presets.js';
 import { checkRender } from '../harness/render-checks.js';
 import { compareWithGolden, readGolden, runRegression, versions } from '../harness/regression.js';
 
-// LAS-29. The full set (both rates) runs with `npm run dsp:regression`; here the 44.1 kHz half runs
-// on every `npm run check`, compared with the versioned golden results.
+// LAS-29. The full set (44.1, 48 and 96 kHz) runs with `npm run dsp:regression`; here the 44.1 kHz
+// part and two fixtures at 96 kHz run on every `npm run check`, compared with the versioned golden results.
 describe('LAS-29 DSP regression against the golden results', () => {
   test('golden file matches the current fixture set, schema and analysis versions', () => {
     const golden = readGolden();
@@ -20,6 +20,13 @@ describe('LAS-29 DSP regression against the golden results', () => {
     expect(run.findings).toEqual([]);
     expect(compareWithGolden(run, readGolden())).toEqual([]);
     expect(Object.keys(run.renders)).toHaveLength(Object.keys(FIXTURES).length * Object.keys(PRESETS).length);
+  }, 120_000);
+
+  test('programme and transients at 96 kHz pass the render checks and match the golden results with every preset', () => {
+    const run = runRegression({ rates: [96000], fixtures: ['programme', 'transients'] });
+    expect(run.findings).toEqual([]);
+    expect(compareWithGolden(run, readGolden())).toEqual([]);
+    expect(Object.keys(run.renders)).toHaveLength(2 * Object.keys(PRESETS).length);
   }, 120_000);
 });
 

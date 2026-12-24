@@ -1,6 +1,6 @@
 # Mastering DSP expansion — plan (issue #56)
 
-Status: **planning document only.** No DSP, UI or schema code changes accompany it. Nothing described under "Proposed" exists yet.
+Status: **plan, with delivered slices marked "Done" in the table of section 4.** Everything else described under "Proposed" does not exist yet.
 
 Scope rules (from `AGENTS.md`, ADR-002): web-first React/Vite/Web Audio/AudioWorklet; small issue-linked PRs; no copied DSP, trademarks, proprietary presets or plugin binaries; "functional inspiration" only. Products named in the epic (FabFilter, Weiss, Manley, Thermionic Culture, Sonnox, Waves, Studer/Ampex, SoundBlade) are *reference points for feature sets*, never targets for exact emulation.
 
@@ -38,7 +38,7 @@ No P0 blocker was confirmed in this run. The audit below separates what is **cov
 | Independent Undo/Redo | e2e coverage not located in this audit | **Unverified** — locate or add a test before any editor work |
 | Reference match | `reference-comparison.test.js`, `proposal.test.js`, `references.spec.js` | — |
 | WAV export | `wav-encode.test.js`, `chain-parity.spec.js`, `stem-render.test.js` | Exported-sample verification against an independent analyzer (`crosscheck:analysis` exists; run in CI?) |
-| Sample rates 44.1/48/96 kHz | Not confirmed as a systematic matrix | Add to the shared fixture harness (§6) |
+| Sample rates 44.1/48/96 kHz | `dsp-regression`: every fixture × preset at all three rates; the unit suite runs 44.1 kHz and two fixtures at 96 kHz | — |
 
 Observed in the baseline unit run: `tests/server/security.test.js` ("registering an existing address takes about as long as registering a new one") failed once under full-suite load with a timing-ratio assertion. It is a wall-clock test and appears load-sensitive; it is unrelated to DSP. Treated as a flake candidate, **not** investigated or fixed here (re-run result in §8).
 
@@ -84,7 +84,7 @@ Each row is intended to be its own issue and PR. Nothing below is created yet (s
 | # | Slice | Depends on | Priority |
 |---|---|---|---|
 | 0 | This document | — | now |
-| 1 | Shared DSP fixture harness: synthetic copyright-free signals (sines, sweeps, noise with fixed seed, impulses, clipped/NaN buffers) at 44.1/48/96 kHz; helper assertions (magnitude response, gain-reduction, null test, finite output) | 0 | P0 enabler |
+| 1 | Shared DSP fixture harness: synthetic copyright-free signals (sines, sweeps, noise with fixed seed, impulses, clipped/NaN buffers) at 44.1/48/96 kHz; helper assertions (magnitude response, gain-reduction, null test, finite output) | 0 | **Done**: the LAS-29 harness (`tests/fixtures`, `tests/harness`, `npm run dsp:regression`) now covers 96 kHz too. New modules add their own assertions |
 | 2 | Gate-0 gaps: Undo/Redo independence test, load/unload/seek/param-change soak | 1 | P0 |
 | 3 | Docs drift fix (`SCRUM-6_AUDIT.md`, `DSP_SPEC.md`) | 0 | P0 docs |
 | 4 | **Monitoring bus**: live GR history, momentary/short-term LUFS, TP, correlation | 1 | P1 (item 5) — first DSP-adjacent slice, no audio change |
