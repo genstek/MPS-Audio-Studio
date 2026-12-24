@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { defaultBandDynamic, defaultChain, editBand, serializeChain, setEqMode, validateChain } from '../../src/dsp/chain-params.js';
+import { defaultChain, editBand, serializeChain, setEqMode, validateChain } from '../../src/dsp/chain-params.js';
 import { atStrength } from '../../src/proposal.js';
 import { composeChain, defaultPreferences, parsePresetFile, PRESET_VERSION, PresetError, serializePreset, validatePreferences } from '../../src/presets.js';
 
@@ -71,8 +71,8 @@ describe('preferences', () => {
     const both = composeChain(proposal, mine, { strength: 50 });
     expect(both.eq.left[8].gain).toBe(1.5); // reference target at 50 %
     expect(both.limiter.inputGain).toBe(2);
-    expect(both.eq.left[22]).toEqual({ enabled: true, type: 'low-shelf', frequency: 120, q: 0.707, gain: -1.5, dynamic: defaultBandDynamic() }); // preference at full value
-    expect(both.eq.right[23]).toEqual({ enabled: true, type: 'high-shelf', frequency: 8000, q: 0.707, gain: 2, dynamic: defaultBandDynamic() });
+    expect(both.eq.left[22]).toEqual({ enabled: true, type: 'low-shelf', frequency: 120, q: 0.707, gain: -1.5 }); // preference at full value
+    expect(both.eq.right[23]).toEqual({ enabled: true, type: 'high-shelf', frequency: 8000, q: 0.707, gain: 2 });
     expect(composeChain(proposal, mine, { strength: 50, usePreferences: false })).toEqual(atStrength(proposal, 0.5));
     const preferencesOnly = composeChain(proposal, mine, { strength: 50, useReference: false });
     expect(preferencesOnly.eq.left.filter(band => band.enabled)).toHaveLength(2);

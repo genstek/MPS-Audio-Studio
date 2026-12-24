@@ -6,12 +6,15 @@
 //
 // `stereo` says who listens to whom: link = both channels get the gain set by the louder one, lr = each
 // channel its own, ms = Mid and Side each their own. The band's own filter never changes with it.
+import { defaultBandDynamic } from './chain-params.js';
+
+const STATIC = defaultBandDynamic();
 const MIN_LEVEL_SECONDS = 0.0005;
 const TINY = 1e-30;
 const SETTLED_DB = 1e-4; // below this the shape or the stereo mode can change without a step
 
 export const isDynamicType = type => type === 'bell' || type === 'low-shelf' || type === 'high-shelf';
-export const isDynamic = band => band.enabled && band.dynamic.enabled && isDynamicType(band.type);
+export const isDynamic = band => band.enabled && band.dynamic?.enabled === true && isDynamicType(band.type);
 
 export function createDynamicBand(sampleRate, channelCount) {
   const smoothing = Math.exp(-1 / (0.005 * sampleRate)); // settings glide, settled after about 20 ms
@@ -84,10 +87,10 @@ export function createDynamicBand(sampleRate, channelCount) {
     gainDb: lane => lanes[Math.min(lane, channelCount - 1)].gainDb,
     // bands: this band of each processed channel; linked: whether the channels share their settings.
     set(bands, linked, immediate) {
-      nextStereo = channelCount === 1 || !linked ? 'lr' : bands[0].dynamic.stereo;
+      nextStereo = channelCount === 1 || !linked ? 'lr' : (bands[0].dynamic ?? STATIC).stereo;
       let any = false;
       lanes.forEach((lane, c) => {
-        const band = bands[c], { dynamic: settings } = band;
+        const band = bands[c], settings = band.dynamic ?? STATIC;
         lane.on = isDynamic(band);
         any ||= lane.on;
         if (lane.on) lane.nextShape = band.type;

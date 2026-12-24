@@ -185,7 +185,7 @@ test('LAS-33: preferences stay apart from reference targets, either can be reset
   await page.screenshot({ path: testInfo.outputPath('proposal-preferences-1280x720.png') });
   await panel.getByRole('button', { name: 'Preview proposal' }).click();
   const bells = params => params.eq.left.filter((band, i) => band.enabled && i < 22).length;
-  await expect.poll(async () => (await lastChainParams(page))?.eq.left[23]).toMatchObject({ enabled: true, type: 'high-shelf', frequency: 8000, q: 0.707, gain: 2 });
+  await expect.poll(async () => (await lastChainParams(page))?.eq.left[23]).toEqual({ enabled: true, type: 'high-shelf', frequency: 8000, q: 0.707, gain: 2 });
   const referenceBells = bells(await lastChainParams(page));
   expect(referenceBells).toBeGreaterThan(0);
   // Reference targets off: only the preference shelf plays. Back on: both.
