@@ -15,8 +15,9 @@ const INTENTS = [
   { id: 'de-esser', words: ['de-ess', 'deess', 'de ess', 'sibilan', 'деэссер', 'сибилян'] },
   { id: 'dynamic-eq', words: ['dynamic eq', 'dynamic band', 'динамический эк', 'динамический eq', 'динамическая полос'] },
   { id: 'multiband', words: ['multiband', 'multi-band', 'мультиполос', 'многополос'] },
-  // Questions about the module only: plain “bass” is about the tonal balance.
-  { id: 'bass', words: ['bass enhanc', 'enhance the bass', 'enhance bass', 'bass module', 'bass editor', 'bass harmonic', 'sub harmonic', 'энхансер', 'гармоник'] },
+  // Questions about the module only: plain “bass” is about the tonal balance, and harmonics alone may
+  // be about saturation. `together` matches when all of its words are in the question.
+  { id: 'bass', words: ['bass enhanc', 'enhance the bass', 'enhance bass', 'bass module', 'bass editor', 'bass harmonic', 'sub harmonic', 'энхансер'], together: ['бас', 'гармоник'] },
   { id: 'unsupported', words: ['automation', 'automate', 'автоматизац'] },
   { id: 'sample-rate', words: ['sample rate', 'samplerate', 'upsampl', 'resampl', '96k', '96 k', '48k', '44.1', '88.2', 'khz', 'bit depth', '24-bit', '24 bit', 'дискретизац', 'частота дискрет', 'апсемпл', 'бит'] },
   { id: 'stereo', words: ['stereo', 'width', 'wide', 'widen', 'narrow', 'mono', 'correlation', 'phase', 'pan', 'side', 'стерео', 'ширин', 'шире', 'моно', 'фаз', 'панорам', 'корреляц'] },
@@ -32,6 +33,7 @@ export function classifyIntent(text) {
   if (timestamp(t)) return 'position';
   if (/\b(timeline|markers?)\b|таймлайн|маркер/.test(t)) return 'timeline';
   for (const intent of INTENTS) {
+    if (intent.together?.every(w => t.includes(w))) return intent.id;
     if (intent.words.some(w => (w.length <= 3 && /^[a-z]+$/.test(w) ? new RegExp(`[^\\p{L}]${w}[^\\p{L}]`, 'u').test(t) : t.includes(w)))) return intent.id;
   }
   return 'unknown';
