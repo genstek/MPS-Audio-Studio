@@ -160,7 +160,7 @@ test('LAS-257: Write records a gesture against the playback position, only insid
   const [first, second] = await savedAutomation(ui, page);
   const take = first.pan.points;
   expect(take.length).toBeGreaterThan(before.length + 2);
-  expect(take.length).toBeLessThan(40); // no noisy points
+  expect(take.length).toBeLessThan(30); // no noisy points: a steady move of 21 events
   expect(Math.max(...take.map(p => p.value))).toBeGreaterThan(0.7);
   expect(take[0]).toEqual(before[0]);
   expect(take.at(-1)).toEqual(before[1]);

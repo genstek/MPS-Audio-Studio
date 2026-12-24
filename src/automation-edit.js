@@ -117,7 +117,7 @@ export const autoPanToPoints = (points, settings, fallback) => replaceRange(poin
 // Records a control gesture against session time (the audio clock). change() at every new value,
 // finish() at the release; both return nothing until finish() gives the samples. Values are kept until
 // they change, so a still hand records a flat line. Writes only inside `range` ({ from, to } or null).
-export const STILL_SECONDS = 0.05;
+export const STILL_SECONDS = 0.15; // longer than the gaps between the events of a moving hand
 export function createTake(range = null) {
   const samples = [];
   const from = range?.from ?? 0, to = range?.to ?? Infinity;
