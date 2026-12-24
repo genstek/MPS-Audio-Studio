@@ -13,7 +13,8 @@ import { BANDS, THRESHOLDS } from '../dsp/timeline-analysis.js';
 const INTENTS = [
   { id: 'providers', words: ['openai', 'chatgpt', 'gpt', 'claude', 'anthropic', 'gemini', 'grok', 'provider', 'model', 'llm', 'api key', 'нейросет', 'модел'] },
   { id: 'de-esser', words: ['de-ess', 'deess', 'de ess', 'sibilan', 'деэссер', 'сибилян'] },
-  { id: 'unsupported', words: ['dynamic eq', 'multiband', 'multi-band', 'automation', 'automate', 'динамическ', 'мультиполос', 'автоматизац'] },
+  { id: 'dynamic-eq', words: ['dynamic eq', 'dynamic band', 'динамический эк', 'динамический eq', 'динамическая полос'] },
+  { id: 'unsupported', words: ['multiband', 'multi-band', 'automation', 'automate', 'мультиполос', 'автоматизац'] },
   { id: 'sample-rate', words: ['sample rate', 'samplerate', 'upsampl', 'resampl', '96k', '96 k', '48k', '44.1', '88.2', 'khz', 'bit depth', '24-bit', '24 bit', 'дискретизац', 'частота дискрет', 'апсемпл', 'бит'] },
   { id: 'stereo', words: ['stereo', 'width', 'wide', 'widen', 'narrow', 'mono', 'correlation', 'phase', 'pan', 'side', 'стерео', 'ширин', 'шире', 'моно', 'фаз', 'панорам', 'корреляц'] },
   { id: 'peaks', words: ['peak', 'clip', 'headroom', 'true peak', 'dbtp', 'ceiling', 'distort', 'пик', 'клип', 'перегруз', 'запас'] },
@@ -199,7 +200,7 @@ const handlers = {
     if (!context.track.loaded) return reply('tonal', 'I cannot assess tonal balance without a track.', { evidence: [noTrack] }, context);
     if (!context.measurement) {
       return reply('tonal', 'For tonal balance I need the original-vs-processed measurement of your current settings (the same one Suggestions uses).', {
-        evidence: [notMeasured(context)], unsupported: [unsupportedItem('dynamic-eq')], cases: ['MAYAK-3:08'],
+        evidence: [notMeasured(context)], cases: ['MAYAK-3:08'],
       }, context);
     }
     const items = buildSuggestions(context.measurement.report, { chain: context.chainParams, sampleRate: context.measurement.report.sampleRate ?? context.track.sampleRate, projectId: context.projectId, mediaId: context.mediaId });
@@ -221,7 +222,6 @@ const handlers = {
       evidence: evidence.length ? evidence : items.filter(i => i.unsupportedReason).map(i => ({ kind: 'unknown', label: i.title, value: i.unsupportedReason })),
       actions,
       risks: [items[0]?.limitations].filter(Boolean),
-      unsupported: [unsupportedItem('dynamic-eq')],
       cases: ['MAYAK-3:08', 'LISTENED-PREFERENCE'],
     }, context);
   },
@@ -243,8 +243,14 @@ const handlers = {
     }, context);
   },
 
+  'dynamic-eq'(context) {
+    return reply('dynamic-eq', 'Every bell and shelf band of the master EQ can be dynamic: open Mixer → Edit EQ, choose a band and switch Dynamic on. It moves only while its part of the sound is above the threshold, and never by more than the range. I cannot set it for you.', {
+      evidence: [{ kind: 'capability', label: CAPABILITIES['dynamic-eq'].label, value: CAPABILITIES['dynamic-eq'].where }],
+    }, context);
+  },
+
   unsupported(context) {
-    const ids = ['dynamic-eq', 'multiband', 'automation'];
+    const ids = ['multiband', 'automation'];
     return reply('unsupported', 'That processor is not implemented in MPS yet, so I cannot offer it or pretend to apply it. Today the master chain has EQ, de-esser, compressor, Space and limiter; per-stem width is in the Stems mixer.', {
       unsupported: ids.map(unsupportedItem),
       evidence: ['master-eq', 'master-compressor'].map(id => ({ kind: 'capability', label: CAPABILITIES[id].label, value: CAPABILITIES[id].where })),
