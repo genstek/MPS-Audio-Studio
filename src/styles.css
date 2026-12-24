@@ -289,6 +289,11 @@ footer > button.link { flex: none; min-height: 0; font-size: inherit; line-heigh
 .analysis-dialog progress { width: 100%; }
 a.button-link { display: inline-block; border: 1px solid #52616c; border-radius: 5px; padding: 4px 10px; background: #303a43; color: #f0f3f4; font-size: 12px; text-decoration: none; }
 a.button-link:hover { background: #44525e; }
+/* Title, artist and so on in the export (issue #56) */
+.export-information summary { font-size: 13px; color: #aebac4; cursor: pointer; }
+.export-information fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 14px; border: 0; padding: 0; margin: 8px 0; }
+.export-information label { display: grid; gap: 3px; font-size: 12px; color: #aebac4; }
+.export-information input { min-width: 0; }
 .snapshot-list { list-style: none; display: grid; gap: 6px; padding: 0; margin: 0; }
 .snapshot-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
 .file-picker.small { padding: 6px 12px; justify-self: start; }
@@ -632,8 +637,3 @@ dialog .file-picker { grid-area: auto; }
 .stage-name { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 1.4; color: #c8d1d9; pointer-events: none; }
 .stage-experiment summary { font-size: 13px; color: #aebac4; cursor: pointer; }
 .stage-experiment[open] { display: grid; gap: 8px; }
-/* Title, artist and so on in the export (issue #56) */
-.export-information summary { font-size: 13px; color: #aebac4; cursor: pointer; }
-.export-information fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 14px; border: 0; padding: 0; margin: 8px 0; }
-.export-information label { display: grid; gap: 3px; font-size: 12px; color: #aebac4; }
-.export-information input { min-width: 0; }
