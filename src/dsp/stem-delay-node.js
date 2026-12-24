@@ -17,6 +17,10 @@ async function createNode(context, kind, validate, settings) {
     node,
     setSettings: next => node.port.postMessage(validate(next)),
     clear: time => epoch.setValueAtTime(++count, time),
+    dispose() {
+      node.disconnect();
+      node.port.postMessage('stop');
+    },
   };
 }
 export const createStemDelayNode = (context, settings) => createNode(context, 'delay', validateStemDelay, settings);

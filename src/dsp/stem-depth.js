@@ -47,7 +47,10 @@ export function createStemDepth(initial, sampleRate) {
   const taps = TAP_GAINS.length;
   let write = 0, times, lowCut, highCut;
   let level = 1, waiting = null; // fading out for settings that wait, then in again
-  let still = size; // frames in a row without input; at `size` the lines are empty
+  // Frames in a row without input. At `size` the lines are empty; the filters ring a little longer, and at
+  // `idle` there is nothing left to compute.
+  const idle = size + Math.ceil(RING_SECONDS * sampleRate);
+  let still = idle;
 
   function apply(settings) {
     times = TAPS_MS.map(side => Int32Array.from(side, ms => framesOf(settings.preDelayMs + ms)));
@@ -71,7 +74,7 @@ export function createStemDepth(initial, sampleRate) {
     reset() {
       for (const line of lines) line.fill(0);
       for (const z of filters) z.fill(0);
-      still = size;
+      still = idle;
     },
     process(left, right, outLeft, outRight, count) {
       for (let n = 0; n < count; n++) {
@@ -81,9 +84,9 @@ export function createStemDepth(initial, sampleRate) {
         } else if (level < 1) level = Math.min(1, level + step);
         const inLeft = Number.isFinite(left[n]) ? left[n] : 0, inRight = Number.isFinite(right[n]) ? right[n] : 0;
         still = inLeft === 0 && inRight === 0 ? still + 1 : 0;
-        if (still >= size) {
-          if (still === size) { for (const z of filters) z.fill(0); for (const line of lines) line.fill(0); }
-          else still = size + 1;
+        if (still >= idle) {
+          if (still === idle) { for (const z of filters) z.fill(0); for (const line of lines) line.fill(0); }
+          else still = idle + 1;
           outLeft[n] = 0; outRight[n] = 0;
           continue;
         }

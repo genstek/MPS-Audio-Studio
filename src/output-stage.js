@@ -61,9 +61,10 @@ export async function createOutputStage(context, channelCount, params, destinati
       rampTo(reference.gain, listening === 'reference' ? 10 ** ((match.referenceDb ?? 0) / 20) : 0);
     },
     dispose() {
-      for (const node of [chain.node, delay, processed, original, reference, analyser]) node.disconnect();
-      protection?.node.disconnect();
       chain.onMeters(null);
+      for (const node of [delay, processed, original, reference, analyser]) node.disconnect();
+      chain.dispose();
+      protection?.dispose();
     },
   };
 }

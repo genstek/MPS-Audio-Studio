@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { createStemDelay, DEFAULT_DELAY, DELAY_LIMITS, delayTailSeconds, renderStemDelay, StemDelayError, validateStemDelay, wetGain } from '../../src/dsp/stem-delay.js';
+import { spaceTailSeconds } from '../../src/dsp/chain.js';
 import { bypassChain, renderStemMix } from '../../src/dsp/stem-render.js';
 
 // LAS-259. Impulse and signal checks, not a listening review.
@@ -139,4 +140,20 @@ describe('in the stem render', () => {
     const mono = left.map((v, n) => (v + right[n]) / 2);
     expect(energy(mono, 0, rate) * 4).toBeCloseTo(energy(left, 0, rate) + energy(right, 0, rate), 4);
   });
+});
+
+test('the last echo at the longest time keeps the ring of its filters', () => {
+  const rate = 48000, at = 1.5 * rate;
+  const run = leftMs => renderStemDelay([impulse(2 * rate)], on({ mode: 'stereo', leftMs, rightMs: leftMs, feedback: 0, lowCutHz: 20 }), rate)[0];
+  const long = run(1500).subarray(at, at + 1500), short = run(500).subarray(0.5 * rate, 0.5 * rate + 1500);
+  expect(long[600]).not.toBe(0);
+  for (let n = 0; n < 1500; n++) expect(long[n]).toBeCloseTo(short[n], 9);
+});
+
+test('the length also holds the echoes of the reverb in the stem\'s own chain', () => {
+  const rate = 48000, delay = on({ leftMs: 200, rightMs: 200, feedback: 0 });
+  const params = bypassChain();
+  params.space = { ...params.space, enabled: true };
+  const mix = renderStemMix({ stems: [stem('verb', rate, [impulse(rate, rate - 1)], { delay, params })], master: bypassChain() });
+  expect(mix.frames).toBe(rate + Math.ceil((spaceTailSeconds(params) + delayTailSeconds(delay)) * rate));
 });

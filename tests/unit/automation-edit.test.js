@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { addPoint, applyTake, copyRange, createEditHistory, createTake, extendStroke, laneValue, movePoint, pasteAt, replaceRange, thin } from '../../src/automation-edit.js';
-import { validateAutomation } from '../../src/dsp/stem-automation.js';
+import { addPoint, applyTake, copyRange, createEditHistory, createFollower, createTake, extendStroke, fitAutoPan, laneValue, movePoint, pasteAt, replaceRange, thin } from '../../src/automation-edit.js';
+import { AUTO_PAN_LIMITS, autoPanEnd, DEFAULT_AUTO_PAN, validateAutomation } from '../../src/dsp/stem-automation.js';
 
 const p = (time, value, curve = 'linear') => ({ time, value, curve });
 const valid = points => validateAutomation({ pan: { enabled: true, points } }).pan.points;
@@ -26,7 +26,7 @@ describe('range edits never change the lane outside the range', () => {
   const shapes = { ramp: [p(1, -1), p(9, 1)], hold: [p(1, -0.5, 'hold'), p(9, 0.5)], many: [p(0, 0), p(2, 1), p(4, -1, 'hold'), p(5, 0.3), p(8, 0)], empty: [], late: [p(8, 0.4), p(9, 0)] };
   for (const [name, points] of Object.entries(shapes)) {
     test(name, () => {
-      for (const [from, to] of [[3, 6], [0, 2.5], [4.5, 11], [1.999, 5.002]]) {
+      for (const [from, to] of [[3, 6], [0, 2.5], [4.5, 11], [1.999, 5.002], [4.997, 6], [8.998, 11]]) {
         const cleared = replaceRange(points, from, to, [], 0.2);
         valid(cleared);
         outsideUnchanged(points, cleared, from, to, 0.2);
@@ -105,4 +105,42 @@ test('one undo reverts one edit of one lane; a lane changed elsewhere drops step
   expect(history.step('1:pan', b, 'redo')).toBe(c);
   expect(history.can('1:pan', [p(5, 0)])).toEqual({ undo: false, redo: false });
   expect(history.step('1:pan', [p(5, 0)], 'undo')).toBeNull();
+});
+
+test('an edit that switched the lane takes that back on undo, and only then', () => {
+  const history = createEditHistory();
+  const a = { points: [] }, b = { points: [p(1, 0)] }, c = { points: [p(1, 1)] };
+  history.record('1:send', a, b, { before: false, after: true });
+  history.record('1:send', b, c);
+  expect(history.step('1:send', c, 'undo')).toEqual(b);
+  expect(history.step('1:send', b, 'undo')).toEqual({ ...a, enabled: false });
+  expect(history.step('1:send', a, 'redo')).toEqual({ ...b, enabled: true });
+  expect(history.step('1:send', b, 'redo')).toEqual(c);
+});
+
+test('Auto Pan fits a time range exactly, with as many repeats as the cycle length allows', () => {
+  for (const [from, to] of [[1, 9], [0, 0.1], [2, 2.6], [3, 3.35], [0, 500], [5, 3605]]) {
+    for (const cycles of [0.5, 4, 60]) {
+      const fitted = { ...DEFAULT_AUTO_PAN, cycles, ...fitAutoPan({ cycles }, { from, to }), enabled: true };
+      expect(() => validateAutomation({ autoPan: fitted }), `${from}–${to}, ${cycles}`).not.toThrow();
+      expect(fitted.from).toBe(from);
+      expect(autoPanEnd(fitted)).toBeCloseTo(to, 6);
+    }
+  }
+  expect(fitAutoPan({ cycles: 4 }, { from: 1, to: 9 }).cycles).toBe(4);
+  expect(fitAutoPan({ cycles: 4 }, { from: 1, to: 1.05 })).toBeNull();
+  expect(fitAutoPan({ cycles: 4 }, { from: 0, to: AUTO_PAN_LIMITS.period[1] * AUTO_PAN_LIMITS.cycles[1] + 1 })).toBeNull();
+});
+
+test('a follower tells running on from a seek in either direction', () => {
+  let now = 100;
+  const follower = createFollower(1, () => now);
+  const ranOn = (position, at) => { now = at; return follower.ranOn(position); };
+  expect(ranOn(1.5, 100.5)).toBe(true);
+  expect(ranOn(1.4, 100.55)).toBe(true); // an older reading
+  expect(follower.last()).toBe(1.5);
+  expect(ranOn(9.5, 108.5)).toBe(true); // a timer that was asleep: time went by as well
+  expect(ranOn(11, 108.6)).toBe(false);
+  expect(ranOn(3, 108.6)).toBe(false);
+  expect(follower.last()).toBe(9.5);
 });

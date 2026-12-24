@@ -76,19 +76,12 @@ export function autoPanPoints(settings) {
 export const panAutomated = automation => Boolean(automation?.autoPan?.enabled) || laneActive(automation?.pan);
 
 // Everything that moves one stem's pan, as one line: Auto Pan inside its range, else the points when
-// they are on, else the slider. null when only the slider applies.
+// they are on, else the slider. null when only the slider applies. Playback, export and "Convert to
+// points" all take Auto Pan from autoPanToPoints(), so converting cannot change what is heard.
 export function panBreakpoints(automation, staticPan) {
-  const lane = laneBreakpoints(automation.pan);
-  if (!automation.autoPan?.enabled) return lane;
-  const { from } = automation.autoPan, end = autoPanEnd(automation.autoPan);
-  const base = time => (lane ? valueAt(lane, time) : staticPan);
-  return [
-    ...(lane ?? []).filter(p => p.time < from),
-    { time: from, value: base(from) },
-    ...autoPanPoints(automation.autoPan).map(({ time, value }) => ({ time, value })),
-    { time: end, value: base(end) },
-    ...(lane ?? []).filter(p => p.time > end),
-  ];
+  if (!automation.autoPan?.enabled) return laneBreakpoints(automation.pan);
+  const points = laneActive(automation.pan) ? automation.pan.points : [];
+  return laneBreakpoints({ enabled: true, points: autoPanToPoints(points, automation.autoPan, staticPan) });
 }
 
 function validateLane(name, input) {
@@ -186,6 +179,44 @@ export function splitAt(breakpoints, level) {
   });
   return out;
 }
+
+export const micro = v => Math.round(v * 1e6) / 1e6; // whole microseconds keep files and time fields readable
+
+// A lane's value at a time whether it is on or not; `fallback` (the static setting) when it is empty.
+export function laneValue(points, time, fallback) {
+  const breakpoints = laneBreakpoints({ enabled: true, points });
+  return breakpoints ? valueAt(breakpoints, time) : fallback;
+}
+
+// Replaces what the lane does between `from` and `to` with `take` (points inside the range; empty:
+// clear it). The lane gets a point at each end with the value it had there, so nothing outside moves.
+export function replaceRange(points, from, to, take, fallback) {
+  const before = points.filter(p => p.time < from);
+  const after = points.filter(p => p.time > to);
+  // Keep one step from the neighbours that stay; the range only ever gets shorter.
+  let start = micro(Math.max(0, from, before.length ? before.at(-1).time + STEP_SECONDS : 0));
+  // A hold jumps in the last step before its next point. A start inside that step would move the jump, so
+  // the range then starts at the next point.
+  const next = points[before.length];
+  if (before.at(-1)?.curve === 'hold' && next && start > next.time - STEP_SECONDS && start < next.time) start = next.time;
+  const end = micro(after.length ? Math.min(to, after[0].time - STEP_SECONDS) : to);
+  if (end - start < 2 * STEP_SECONDS) return points;
+  const inside = take.filter(p => p.time >= start + STEP_SECONDS - 1e-9 && p.time <= end - STEP_SECONDS + 1e-9)
+    .filter((p, i, list) => i === 0 || p.time - list[i - 1].time >= STEP_SECONDS - 1e-9);
+  // Past `to` the old segment goes on, so its end point keeps the way it moved: still holding, or a line.
+  const last = points.filter(p => p.time <= end).at(-1);
+  const holding = last?.curve === 'hold' && after.length > 0 && end <= after[0].time - STEP_SECONDS + 1e-9;
+  return [
+    ...before,
+    { time: start, value: laneValue(points, start, fallback), curve: 'linear' },
+    ...inside,
+    { time: end, value: laneValue(points, end, fallback), curve: holding ? 'hold' : 'linear' },
+    ...after,
+  ];
+}
+
+// Auto Pan written out as points (LAS-258): the same line, now editable one point at a time.
+export const autoPanToPoints = (points, settings, fallback) => replaceRange(points, settings.from, autoPanEnd(settings), autoPanPoints(settings), fallback);
 
 const count = lane => `${lane.points.length} point${lane.points.length === 1 ? '' : 's'}${lane.enabled ? '' : ' (off)'}`;
 // One line for a strip: "Pan 4 points · Width 2 points (off) · Auto Pan 1.0–9.0 s"; '' without any.
