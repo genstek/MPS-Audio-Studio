@@ -96,7 +96,7 @@ Each row is intended to be its own issue and PR. Nothing below is created yet (s
 | 10 | Saturation | 1, 5 | **Done** (item 6): chain schema v7, described and measured in [SATURATION.md](audio-engineering/SATURATION.md). No wow, flutter or noise. The chain's delay grew by 54 samples, the same on or off |
 | 11 | Bass enhancement / multiband ([ADR-006](ADR-006-low-end-and-multiband.md)) | 1, 10 | **Done** (item 7): bass enhancement, chain schema v8, in [BASS.md](audio-engineering/BASS.md); multiband compressor, chain schema v9, in [MULTIBAND.md](audio-engineering/MULTIBAND.md) |
 | 12 | Timeline / sequencing / batch export / metadata / export verification | 2 | P3 (item 8) |
-| 13 | Native AU/VST3 feasibility study (document only; ADR-004 context) | — | P3 (item 9) |
+| 13 | Native AU/VST3 feasibility study (document only; ADR-004 context) | — | **Done** (item 9): [NATIVE_PLUGIN_HOSTING.md](research/NATIVE_PLUGIN_HOSTING.md). Study only, no plugin support |
 
 Recommended next implementation slice: **#1 (fixture harness)**, then **#4 (monitoring bus)**. Rationale: every later module's acceptance criteria are numeric assertions on these fixtures, and the meters make gain-reduction visible for all dynamics work without changing audio.
 
