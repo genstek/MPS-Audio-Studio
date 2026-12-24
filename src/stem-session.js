@@ -12,6 +12,7 @@ import { defaultAutomation, heardValue, laneActive, laneBreakpoints, laneAutomat
 import { DEFAULT_DELAY, validateStemDelay, wetGain } from './dsp/stem-delay.js';
 import { DEFAULT_DEPTH, depthGain, validateStemDepth } from './dsp/stem-depth.js';
 import { depthMatchDb } from './depth-match.js';
+import { createElevationPanner, ELEVATION_LIMITS, elevationMatchDb } from './elevation.js';
 import { DEFAULT_WIDTH, deltaGains, LR2_Q, validateStemWidth } from './dsp/stem-width.js';
 
 export const START_LEAD_SECONDS = 0.05; // time for every source to be scheduled before the shared start
@@ -61,7 +62,7 @@ const SENDS = {
 };
 const KIND_OF = { send: 'delay', depth: 'depth' }; // by lane
 
-export function createStemSession(context, output, { onEnded = () => {}, createDelay = null, createDepth = null } = {}) {
+export function createStemSession(context, output, { onEnded = () => {}, createDelay = null, createDepth = null, matchElevation = elevationMatchDb } = {}) {
   const create = { delay: createDelay, depth: createDepth };
   const bus = new GainNode(context, { gain: 1, channelCount: 2, channelCountMode: 'explicit' });
   for (const input of output.inputs) bus.connect(input);
@@ -144,6 +145,28 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
       nodes.wet.disconnect();
     }
   }
+  // Headphone height prototype (LAS-261): one stem's direct sound through the browser's HRTF panner in
+  // place of its pan, or, for comparison, through its normal stereo path. Nothing here is saved or
+  // rendered. The two paths cross over in a few milliseconds.
+  let elevation = null; // { stem, degrees, heard: 'height' | 'stereo', matchDb, direct, panner, level }
+  let elevationRequest = 0;
+  function hearElevation() {
+    const { direct, level, heard, matchDb } = elevation;
+    const now = context.currentTime, tau = GATE_RAMP_SECONDS / 3;
+    direct.gain.setTargetAtTime(heard === 'stereo' ? 1 : 0, now, tau);
+    level.gain.setTargetAtTime(heard === 'stereo' ? 0 : 10 ** (matchDb / 20), now, tau);
+  }
+  function endElevation() {
+    elevationRequest += 1;
+    if (!elevation) return;
+    const { stem, direct, panner, level } = elevation;
+    elevation = null;
+    stem.trim.disconnect(panner);
+    for (const node of [panner, level, direct]) node.disconnect();
+    stem.panner.disconnect(direct);
+    stem.panner.connect(stem.gate);
+  }
+
   const nodesOf = stem => [
     stem.trim, stem.panner, stem.gate, stem.meter, stem.chain?.node, ...stem.widthNodes,
     ...Object.values(stem.sends).filter(Boolean).flatMap(({ send, processor, wet }) => [send, processor.node, wet]),
@@ -309,6 +332,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
       const wasPlaying = Boolean(playing);
       const at = currentPosition();
       stopSources();
+      if (elevation?.stem === stems[index]) endElevation();
       const [stem] = stems.splice(index, 1);
       for (const node of nodesOf(stem)) node.disconnect();
       position = Math.min(at, duration());
@@ -454,6 +478,38 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
       setMatched(stem, { gain: 10 ** (db / 20), db });
       return db;
     },
+    // { degrees, heard } switches the height prototype on for this stem (and off for any other); null
+    // switches it off. Resolves with the level change that matches it to the stereo path, in dB.
+    async setElevation(id, settings) {
+      const stem = stems.find(s => s.id === id);
+      if (!settings || !stem) { endElevation(); return null; }
+      const { degrees = elevation?.degrees ?? 30, heard = elevation?.heard ?? 'height' } = settings;
+      const [min, max] = ELEVATION_LIMITS;
+      if (!Number.isFinite(degrees) || degrees < min || degrees > max) throw new StemError(`The height must be between ${min} and ${max} degrees.`);
+      if (elevation?.stem === stem && elevation.degrees === degrees && elevation.pan === stem.pan) {
+        elevation.heard = heard;
+        hearElevation();
+        return elevation.matchDb;
+      }
+      endElevation();
+      const request = elevationRequest;
+      const pan = stem.pan;
+      let matchDb;
+      try {
+        matchDb = await matchElevation({ buffer: stem.buffer, pan }, degrees);
+      } catch {
+        throw new StemError('This browser could not run its headphone panner; the stem stays in normal stereo.');
+      }
+      if (request !== elevationRequest || !stems.includes(stem)) return null; // changed or closed meanwhile
+      const nodes = { panner: createElevationPanner(context, pan, degrees), direct: new GainNode(context, { gain: 1 }), level: new GainNode(context, { gain: 0 }) };
+      elevation = { stem, pan, degrees, heard, matchDb, ...nodes };
+      stem.panner.disconnect(stem.gate);
+      stem.panner.connect(nodes.direct).connect(stem.gate);
+      stem.trim.connect(nodes.panner).connect(nodes.level).connect(stem.gate);
+      hearElevation();
+      return matchDb;
+    },
+    elevation: () => (elevation ? { id: elevation.stem.id, pan: elevation.pan, degrees: elevation.degrees, heard: elevation.heard, matchDb: elevation.matchDb } : null),
     // The strip's saved identity (recall and relink). IDs stay unique: a strip that already has this
     // one takes the ID the stem gives up.
     setTrackId(id, trackId) {
@@ -476,6 +532,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
     },
     dispose() {
       stopSources();
+      endElevation();
       for (const stem of stems) for (const node of nodesOf(stem)) node.disconnect();
       stems.length = 0;
       bus.disconnect();

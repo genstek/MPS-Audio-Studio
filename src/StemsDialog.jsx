@@ -146,6 +146,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
     setIsOpen(false);
     seekPointer.current = null;
     setSeekPreview(null);
+    engine.current.stemSession()?.setElevation(null, null); // an experiment does not go on unseen
     if (!keepPlayingOnClose) engine.current.stemSession()?.pause();
     renderJob.current?.cancel();
     refresh();
@@ -314,7 +315,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
                 );
               })}
             </ul>
-            <StereoStage stems={stems} store={store} history={automationHistory} live={live} playing={state.playing} />
+            <StereoStage stems={stems} store={store} history={automationHistory} live={live} playing={state.playing} elevation={state.elevation} />
             <AutomationEditor stems={stems} store={store} history={automationHistory} live={live} duration={state.duration} playing={state.playing} />
             <section className="stems-output" aria-labelledby="stems-output-title">
               <h3 id="stems-output-title">Session and render</h3>

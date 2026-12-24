@@ -5,7 +5,7 @@
 // and meter levels) changes ten times a second while the stems play, from one timer however many
 // components listen.
 export const STEM_POLL_MS = 100;
-const IDLE_STATE = { stems: [], playing: false, duration: 0, rate: null };
+const IDLE_STATE = { stems: [], playing: false, duration: 0, rate: null, elevation: null };
 const IDLE_LIVE = { position: 0, levels: { stems: [], master: null } };
 
 export function createStemStore({ setTimer = setInterval, clearTimer = clearInterval } = {}) {
@@ -28,7 +28,7 @@ export function createStemStore({ setTimer = setInterval, clearTimer = clearInte
   function refresh() {
     const current = session();
     state = current
-      ? { stems: current.stems(), playing: current.playing(), duration: current.duration(), rate: getEngine().sampleRate() }
+      ? { stems: current.stems(), playing: current.playing(), duration: current.duration(), rate: getEngine().sampleRate(), elevation: current.elevation?.() ?? null }
       : IDLE_STATE;
     // Meters hold no stale reading once playback has stopped.
     live = current ? { position: current.position(), levels: state.playing ? live.levels : IDLE_LIVE.levels } : IDLE_LIVE;

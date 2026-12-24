@@ -44,7 +44,7 @@ function setup() {
 describe('LAS-45 Stage 2: shared stem store', () => {
   test('is empty and inert before an engine or session exists', () => {
     const store = createStemStore(timers());
-    expect(store.get()).toEqual({ stems: [], playing: false, duration: 0, rate: null });
+    expect(store.get()).toEqual({ stems: [], playing: false, duration: 0, rate: null, elevation: null });
     expect(store.act('setGain', 1, -3)).toBe(false);
     store.refresh();
     expect(store.getStems()).toEqual([]);
@@ -106,7 +106,7 @@ describe('LAS-45 Stage 2: shared stem store', () => {
     await store.play();
     fake.close();
     store.refresh();
-    expect(store.get()).toEqual({ stems: [], playing: false, duration: 0, rate: null });
+    expect(store.get()).toEqual({ stems: [], playing: false, duration: 0, rate: null, elevation: null });
     expect(clockwork.active.size).toBe(0);
     const again = setup();
     await again.store.play();

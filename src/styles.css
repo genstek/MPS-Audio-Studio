@@ -620,3 +620,5 @@ dialog .file-picker { grid-area: auto; }
 .stage-number { position: relative; }
 .stage-width { position: absolute; left: 50%; top: 50%; height: 4px; transform: translate(-50%, -50%); border-radius: 2px; background: #7fb8d8; opacity: 0.6; }
 .stage-name { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 1.4; color: #c8d1d9; pointer-events: none; }
+.stage-experiment summary { font-size: 13px; color: #aebac4; cursor: pointer; }
+.stage-experiment[open] { display: grid; gap: 8px; }

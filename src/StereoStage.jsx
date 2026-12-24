@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { heardValue, laneAutomated, laneSetting } from './dsp/stem-automation.js';
 import { DEFAULT_DEPTH, DEPTH_LIMITS } from './dsp/stem-depth.js';
 import { DEFAULT_WIDTH } from './dsp/stem-width.js';
+import { ELEVATION_LIMITS, FULL_PAN_DEGREES } from './elevation.js';
 import { applyTake, createTake, editLane, laneState } from './automation-edit.js';
 import { NumberField } from './NumberField.jsx';
 
@@ -23,7 +24,7 @@ const left = pan => 50 + pan * 45;
 const top = depth => 88 - depth * 76;
 const settingsOf = ({ pan, width, depth }) => ({ pan, width, depth });
 
-export function StereoStage({ stems, store, history, live, playing }) {
+export function StereoStage({ stems, store, history, live, playing, elevation }) {
   const [stemId, setStemId] = useState(null);
   const [armed, setArmed] = useState(false); // record moves while playing
   const [problem, setProblem] = useState('');
@@ -218,6 +219,18 @@ export function StereoStage({ stems, store, history, live, playing }) {
   useEffect(() => { latestKeys.current = settleKeys; });
   useEffect(() => () => clearTimeout(keys.current?.timer), []);
 
+  async function setElevation(settings) {
+    setProblem('');
+    try {
+      await store.session()?.setElevation(stem.id, settings);
+    } catch (failure) {
+      setProblem(failure.message);
+    }
+    store.refresh();
+  }
+  const raised = elevation?.id === stem.id ? elevation : null;
+  const raisedElsewhere = elevation && !raised ? stems.find(s => s.id === elevation.id) : null;
+
   const { depth } = stem;
   const number = stems.indexOf(stem) + 1;
   return (
@@ -277,8 +290,22 @@ export function StereoStage({ stems, store, history, live, playing }) {
         <NumberField label="Reflections low cut (Hz)" step="10" min={DEPTH_LIMITS.lowCutHz[0]} max={DEPTH_LIMITS.lowCutHz[1]} value={depth.lowCutHz} onCommit={lowCutHz => change({ depth: { lowCutHz } })} />
         <NumberField label="Reflections high cut (Hz)" step="100" min={DEPTH_LIMITS.highCutHz[0]} max={DEPTH_LIMITS.highCutHz[1]} value={depth.highCutHz} onCommit={highCutHz => change({ depth: { highCutHz } })} />
         {stem.comparedDb !== null && <p className="automation-note" role="status">You hear this stem without its reflections, {stem.comparedDb >= 0 ? 'raised' : 'lowered'} by {Math.abs(stem.comparedDb).toFixed(1)} dB to the same average level. Exports always have the reflections.</p>}
-        <p className="fine-print">Depth adds early reflections, like the first echoes of a room: further back means more of them beside the unchanged direct sound. The low cut keeps the bass out of them. It makes a sound seem further away, not higher or lower: height is a different thing and is not offered here. On single drums or clicks, high amounts can be heard as separate echoes.</p>
+        <p className="fine-print">Depth adds early reflections, like the first echoes of a room: further back means more of them beside the unchanged direct sound. The low cut keeps the bass out of them. It makes a sound seem further away, not higher or lower: height is a different thing. On single drums or clicks, high amounts can be heard as separate echoes.</p>
       </fieldset>
+      <details className="stage-experiment" open={elevation ? true : undefined}>
+        <summary>Headphone height (experiment{elevation ? ', on' : ''})</summary>
+        <div className="automation-row">
+          <span className="automation-buttons">
+            <button type="button" aria-pressed={Boolean(raised)} onClick={() => setElevation(raised ? null : {})}>Height {raised ? 'on' : 'off'}</button>
+            <button type="button" aria-pressed={raised?.heard === 'height'} disabled={!raised} onClick={() => setElevation({ heard: 'height' })}>Hear height</button>
+            <button type="button" aria-pressed={raised?.heard === 'stereo'} disabled={!raised} onClick={() => setElevation({ heard: 'stereo' })}>Hear stereo</button>
+          </span>
+          <NumberField label="Height (degrees, up is positive)" step="5" min={ELEVATION_LIMITS[0]} max={ELEVATION_LIMITS[1]} disabled={!raised} value={raised?.degrees ?? 30} onCommit={degrees => setElevation({ degrees })} />
+        </div>
+        {raised && <p className="automation-note" role="status">Experiment on: {stem.name} plays {raised.heard === 'height' ? `at ${raised.degrees}° with a level change of ${raised.matchDb.toFixed(1)} dB to match stereo` : 'in normal stereo'}. Exports and saved files do not have it.{raised.pan !== stem.pan ? ' The pan has changed since; press Hear height to follow it.' : ''}</p>}
+        {raisedElsewhere && <p className="automation-note">The experiment is on for {raisedElsewhere.name}. Switching it on here moves it to this stem.</p>}
+        <p className="fine-print">For headphones only. The browser's own model of a head replaces the pan of this one stem (100 % pan is {FULL_PAN_DEGREES}° to the side). Many people hear a change of tone or a sound inside the head instead of height, and ordinary speakers cannot give height this way. Pan automation and width do not act on the stem while you hear height. The master meters show what you hear, so read them with the experiment off.</p>
+      </details>
     </section>
   );
 }
