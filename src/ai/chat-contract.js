@@ -27,6 +27,7 @@ export const providerById = id => PROVIDERS.find(p => p.id === id) ?? null;
 export const CAPABILITIES = Object.freeze({
   'master-eq': { label: 'Master EQ (parametric, 24 bands per channel)', available: true, executable: true, where: 'AI Co-Producer or Suggestions in the Master panel' },
   'dynamic-eq': { label: 'Dynamic EQ bands', available: true, executable: false, where: 'Mixer → Edit EQ → Dynamic (manual)' },
+  'tone-eq': { label: 'Tone EQ (broad lows, mids and air)', available: true, executable: false, where: 'Mixer → Edit tone (manual)' },
   'master-compressor': { label: 'Master compressor', available: true, executable: false, where: 'Mixer → Edit compressor (manual)' },
   'de-esser': { label: 'De-esser', available: true, executable: false, where: 'Mixer → Edit de-esser (manual)' },
   'master-space': { label: 'Space (algorithmic reverb)', available: true, executable: false, where: 'Mixer → Edit space (manual)' },
