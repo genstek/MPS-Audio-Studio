@@ -76,6 +76,16 @@ test('LAS-254: files chosen while others are loading wait, keep their order and 
   expect(await page.evaluate(() => window.decodeCalls)).toBe(2); // extra.wav was never decoded
 });
 
+const replaceProject = async (page, dialog) => {
+  await dialog.getByRole('button', { name: 'Close stems' }).click();
+  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  const create = page.getByRole('dialog', { name: 'New project' });
+  await create.getByLabel('Project name').fill('Next');
+  await create.getByRole('button', { name: 'Create' }).click();
+  await expect(page.locator('.project-name')).toHaveText('Next');
+  await page.getByRole('button', { name: 'Stems…' }).click();
+};
+
 test('LAS-254: a new project drops the files still loading or waiting; they do not reach its session', async ({ page }) => {
   await installDecodeGate(page);
   await page.goto('/');
@@ -87,17 +97,44 @@ test('LAS-254: a new project drops the files still loading or waiting; they do n
   await add.setInputFiles([broken('old-broken.wav'), file('old-loading.wav')]);
   await expect(dialog.getByRole('status')).toHaveText('Loading old-loading.wav…');
   await add.setInputFiles([file('old-waiting.wav')]);
-  await dialog.getByRole('button', { name: 'Close stems' }).click();
-  await page.getByRole('button', { name: 'New project', exact: true }).click();
-  const create = page.getByRole('dialog', { name: 'New project' });
-  await create.getByLabel('Project name').fill('Next');
-  await create.getByRole('button', { name: 'Create' }).click();
-  await expect(page.locator('.project-name')).toHaveText('Next');
-  await page.getByRole('button', { name: 'Stems…' }).click();
+  await replaceProject(page, dialog);
   await add.setInputFiles([file('new.wav')]);
   await page.evaluate(() => window.releaseDecoding());
   await expect(dialog.getByRole('status')).toContainText('1 of 24 stems');
   await expect(dialog.getByRole('listitem', { name: /^Stem / })).toHaveCount(1);
   await expect(dialog.getByRole('listitem', { name: 'Stem new.wav' })).toBeVisible();
   await expect(dialog.getByRole('alert')).toHaveCount(0);
+});
+
+test('LAS-254: files chosen while the session is still opening do not reach the next project', async ({ page }) => {
+  // The audio worklet waits for window.releaseWorklet(), so the session stays "opening".
+  await page.addInitScript(() => {
+    const addModule = AudioWorklet.prototype.addModule;
+    const gate = new Promise(resolve => { window.releaseWorklet = resolve; });
+    AudioWorklet.prototype.addModule = async function (...args) {
+      await gate;
+      return addModule.apply(this, args);
+    };
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Stems…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Stem session' });
+  const add = dialog.getByLabel('Add stem WAVs');
+  await add.setInputFiles([file('old.wav')]);
+  await replaceProject(page, dialog);
+  await add.setInputFiles([file('new.wav')]);
+  await page.evaluate(() => window.releaseWorklet());
+  await expect(dialog.getByRole('listitem', { name: 'Stem new.wav' })).toBeVisible();
+  await expect(dialog.getByRole('status')).toContainText('1 of 24 stems');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+});
+
+test('LAS-254: files chosen after the session failed to open are refused with a reason', async ({ page }) => {
+  await page.addInitScript(() => { AudioWorklet.prototype.addModule = async () => { throw new Error('blocked'); }; });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Stems…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Stem session' });
+  await expect(dialog.getByRole('alert')).toContainText('Audio processing could not start.');
+  await dialog.getByLabel('Add stem WAVs').setInputFiles([file('a.wav')]);
+  await expect(dialog.getByRole('alert')).toHaveText('a.wav: Open the stem session first.');
 });

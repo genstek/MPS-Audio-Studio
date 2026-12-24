@@ -47,7 +47,7 @@ function Meter({ label, level }) {
 export function StemsDialog({ engine, store, chain, listening, onListen, onStemsPlay, keepPlayingOnClose, masterLevel }) {
   const dialog = useRef(null);
   const opening = useRef(null);
-  const imports = useRef({ tail: Promise.resolve(), pending: 0, session: null, failures: [], skipped: [] });
+  const imports = useRef({ tail: Promise.resolve(), pending: 0, epoch: null, failures: [], skipped: [] });
   const [isOpen, setIsOpen] = useState(false);
   const state = useSyncExternalStore(store.subscribe, store.get);
   const live = useSyncExternalStore(isOpen ? store.subscribeLive : subscribeWhenClosed, store.getLive);
@@ -87,27 +87,24 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
     event.target.value = '';
     if (!files.length) return;
     const queue = imports.current;
-    if (queue.pending === 0) {
-      queue.failures = [];
-      queue.skipped = [];
+    const epoch = engine.current.stemEpoch();
+    if (queue.pending === 0 || queue.epoch !== epoch) {
+      Object.assign(queue, { epoch, failures: [], skipped: [] });
       setError('');
     }
     queue.pending += 1;
-    const target = opening.current ?? engine.current.stemSession();
-    queue.tail = queue.tail.then(() => importFiles(files, target, queue));
+    queue.tail = queue.tail.then(() => importFiles(files, epoch, queue));
   }
 
-  async function importFiles(files, target, queue) {
-    let session = null;
-    const isCurrent = () => engine.current.stemSession() === session;
+  async function importFiles(files, epoch, queue) {
+    const isCurrent = () => engine.current.stemEpoch() === epoch;
     try {
-      session = await target;
-      if (isCurrent() && queue.session !== session) Object.assign(queue, { session, failures: [], skipped: [] });
+      if (isCurrent()) await opening.current;
       for (const file of files) {
         if (!isCurrent()) break;
         // Checked for each file, because one that fails to load takes no strip. Files beyond the
         // capacity are never read; accepted ones stay (LAS-254).
-        if (session.capacity().free === 0) {
+        if (engine.current.stemSession()?.capacity().free === 0) {
           queue.skipped.push(file.name);
           continue;
         }
@@ -119,7 +116,7 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
         }
       }
     } catch (failure) {
-      queue.failures.push(failure.message); // the session could not be opened
+      if (isCurrent()) queue.failures.push(failure.message); // the session could not be opened
     }
     queue.pending -= 1;
     if (queue.pending === 0) setBusy('');

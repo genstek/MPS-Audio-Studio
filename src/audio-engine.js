@@ -64,6 +64,7 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
   // playback and stem playback runs at a time.
   let stemOutput = null;
   let stemSession = null;
+  let stemEpoch = 0; // counts clearStems(), also while a session is still opening (LAS-254)
   const NO_MATCH = { processedDb: 0, originalDb: 0 };
 
   function ensureContext() {
@@ -349,8 +350,10 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
       return stemSession;
     },
     stemSession: () => stemSession,
+    stemEpoch: () => stemEpoch,
     // Removes every stem (new or opened project, LAS-60/69); the stem output stage is kept.
     clearStems() {
+      stemEpoch += 1;
       stemSession?.dispose();
       stemSession = null;
       stemOutput?.reset?.();
