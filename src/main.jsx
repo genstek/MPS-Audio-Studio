@@ -24,6 +24,7 @@ import { LayoutSwitcher } from './LayoutSwitcher.jsx';
 import { LayoutDock, MasterInstruments } from './LayoutDock.jsx';
 import { DevAgentsDialog } from './dev-agents/DevAgentsPanel.jsx';
 import { readLayout, writeLayout } from './studio-layout.js';
+import { readSkin, writeSkin } from './processor-skins.js';
 import { createStemStore } from './stem-store.js';
 
 // Master Level is a listening preference of this browser (LAS-68), kept across reloads when the
@@ -62,7 +63,8 @@ const buildDetails = [
 // LAS-58/75/76: Graphic/Parametric EQ and the processor layouts are part of the normal studio — no URL flag.
 
 function App() {
-  const [processorSkin, setProcessorSkin] = useState('rack');
+  const [processorSkin, setProcessorSkin] = useState(readSkin);
+  function changeSkin(next) { setProcessorSkin(next); writeSkin(next); }
   // Studio Layout (LAS-45): presentation only. It never touches the engine, the project or its
   // dirty state; every layout renders the same components over the same state.
   const [layout, setLayout] = useState(readLayout);
@@ -336,7 +338,7 @@ function App() {
         </section>
       </div>
 
-      <MixerPanel layout={layout} skin={processorSkin} onSkin={setProcessorSkin} windows={windows} setWindows={setWindows} chain={chain} engine={engine} track={track} sampleRate={track ? track.sampleRate : 48000} listening={listening} onListen={listen} tools={<WithHelp id="mixer.stems"><StemsDialog engine={engine} store={stemStore} chain={chain} listening={listening} onListen={listen} onStemsPlay={monitorStarted} keepPlayingOnClose={layout !== 'classic'} masterLevel={{ value: masterDb, onChange: changeMaster }} /></WithHelp>} />
+      <MixerPanel layout={layout} skin={processorSkin} onSkin={changeSkin} windows={windows} setWindows={setWindows} chain={chain} engine={engine} track={track} sampleRate={track ? track.sampleRate : 48000} listening={listening} onListen={listen} tools={<WithHelp id="mixer.stems"><StemsDialog engine={engine} store={stemStore} chain={chain} listening={listening} onListen={listen} onStemsPlay={monitorStarted} keepPlayingOnClose={layout !== 'classic'} masterLevel={{ value: masterDb, onChange: changeMaster }} /></WithHelp>} />
       <HelpView />
       <NewProjectDialog open={project.newOpen} onCreate={project.create} onCancel={project.cancelNew} />
       <UnsavedDialog prompt={project.prompt} onChoose={project.answer} />

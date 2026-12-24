@@ -145,7 +145,8 @@ Commands run on the PR branch (Linux CI sandbox):
 
 - Parameters (the schema) are the only thing DSP reads. Skins consume parameters through the same React state; they never hold audio logic or private copies of values.
 - Proposed seam: components take `params` and `onChange(path, value)`; skin = CSS tokens + optional layout/knob-rendering components selected by a `skin` UI preference stored **outside** the chain schema (so presets and projects are skin-independent).
-- Skins planned: Modern Graph (current), Analog Rack, Neo Tuskan — original artwork only; no third-party logos or lookalike trade dress.
+- Skins: Graphite rack (the analog rack, default), Warm console, Modern graph and Neo Tuskan. Original drawings in CSS only: no images, third-party logos or lookalike trade dress. To add one, add a row to `SKINS` and a block of tokens; `tests/e2e/processor-skins.spec.js` then checks it for contrast, fit and unchanged settings.
+- The choice is stored in the browser (`mps.processorSkin`), apart from settings, presets, projects and exports.
 - Preserve: independent movable processor windows (`EditorDialog.jsx`), visible Master Level, responsive matrix (`LAS51-*` specs), isolated tooltips (`HelpTip.jsx`), independent Undo/Redo, keyboard access.
 
 ## 10. Risks
