@@ -24,7 +24,10 @@ export function createElevationPanner(context, pan, degrees) {
 const LOAD_MS = 400, CONFIRM_MS = 4000;
 const ready = new Map(); // sample rate → promise of the panner kept
 export function prepareHrtf(sampleRate) {
-  if (!ready.has(sampleRate)) ready.set(sampleRate, loadHrtf(sampleRate));
+  if (!ready.has(sampleRate)) {
+    ready.set(sampleRate, loadHrtf(sampleRate));
+    ready.get(sampleRate).catch(() => ready.delete(sampleRate)); // the next request tries again
+  }
   return ready.get(sampleRate);
 }
 async function loadHrtf(sampleRate) {

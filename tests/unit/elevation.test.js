@@ -68,6 +68,11 @@ test('the headphone filters get time to load, once per sample rate; a browser th
   const failed = expect(prepareHrtf(44100)).rejects.toThrow('did not load its headphone filters');
   await vi.advanceTimersByTimeAsync(5000);
   await failed;
+  finishes = true;
+  const again = prepareHrtf(44100);
+  await vi.advanceTimersByTimeAsync(400);
+  await again;
+  expect(made).toHaveLength(3);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
