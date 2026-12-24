@@ -3,8 +3,8 @@ import { EditorDialog } from './EditorDialog.jsx';
 import { hasDials } from './processor-skins.js';
 import { ProcessorDesignPreview } from './ProcessorDesignPreview.jsx';
 import { EqEditor, EqThumbnail } from './EqEditor.jsx';
-import { CompressorEditor, DeEsserEditor, LimiterEditor, SpaceEditor, ToneEqEditor, spacePresetName } from './ModuleEditors.jsx';
-import { DeEsserThumbnail, DynamicsThumbnail, LimiterThumbnail, SpaceThumbnail, ToneThumbnail } from './ProcessorPreviews.jsx';
+import { CompressorEditor, DeEsserEditor, LimiterEditor, SaturationEditor, SpaceEditor, ToneEqEditor, spacePresetName } from './ModuleEditors.jsx';
+import { DeEsserThumbnail, DynamicsThumbnail, LimiterThumbnail, SaturationThumbnail, SpaceThumbnail, ToneThumbnail } from './ProcessorPreviews.jsx';
 import { changedModules } from './previews.js';
 import { ModulePresets } from './ProjectBar.jsx';
 import { HelpTip, WithHelp } from './HelpTip.jsx';
@@ -29,7 +29,7 @@ function toneCaption({ lowBoostDb, lowCutDb, midDb, airDb }) {
 // Editor windows (LAS-61/62): each module's editor opens on its own, cascaded from the right-hand
 // side of the viewport on first opening; afterwards it keeps the position it was given for the
 // session. Positions and stacking are view state only: they never reach the audio engine.
-const WINDOW_ORDER = ['eq', 'dynamics', 'limiter', 'space', 'deesser', 'tone'];
+const WINDOW_ORDER = ['eq', 'dynamics', 'limiter', 'space', 'deesser', 'tone', 'saturation'];
 // Windows open below the transport, so Play/Pause/Stop stay uncovered.
 function defaultPosition(name) {
   const index = WINDOW_ORDER.indexOf(name);
@@ -115,6 +115,7 @@ export function MixerPanel({ chain, engine, track, sampleRate, listening, onList
     { name: 'Space', module: 'space', visual: <SpaceThumbnail space={params.space} />, caption: params.space.enabled ? `${spacePresetName(params.space) === 'custom' ? 'Custom' : spacePresetName(params.space)} · ${params.space.mix} % · ${params.space.decay} s` : 'Off', edit: 'Edit space', editor: 'space' },
     { name: 'De-esser', module: 'deEsser', visual: <><DeEsserThumbnail deEsser={params.deEsser} sampleRate={sampleRate} /><GainReductionMeter engine={engine} which="deEsser" label="De-esser gain reduction" active={active} compact /></>, caption: params.deEsser.enabled ? `${(params.deEsser.detectHz / 1000).toFixed(1)} kHz · up to ${params.deEsser.rangeDb} dB` : 'Off', edit: 'Edit de-esser', editor: 'deesser' },
     { name: 'Tone', module: 'toneEq', visual: <ToneThumbnail toneEq={params.toneEq} sampleRate={sampleRate} />, caption: params.toneEq.enabled ? toneCaption(params.toneEq) : 'Off', edit: 'Edit tone', editor: 'tone' },
+    { name: 'Saturation', module: 'saturation', visual: <SaturationThumbnail saturation={params.saturation} />, caption: params.saturation.enabled ? `Drive ${params.saturation.driveDb} dB · ${params.saturation.mix} %` : 'Off', edit: 'Edit saturation', editor: 'saturation' },
   ];
   const selectedStrip = strips.find(strip => strip.editor === selected) ?? strips[0];
   const bands = params.eq.left.filter(b => b.enabled).slice(0, 4);
@@ -172,6 +173,10 @@ export function MixerPanel({ chain, engine, track, sampleRate, listening, onList
       <EditorDialog title="Tone" {...windowProps('tone')} headerExtra={editorTools} toolbar={layoutChooser}>
         <ModulePresets module="toneEq" params={params} update={update} />
         <ToneEqEditor params={params} update={update} sampleRate={sampleRate} />
+      </EditorDialog>
+      <EditorDialog title="Saturation" {...windowProps('saturation')} headerExtra={editorTools} toolbar={layoutChooser}>
+        <ModulePresets module="saturation" params={params} update={update} />
+        <SaturationEditor params={params} update={update} />
       </EditorDialog>
     </section>
     {layout !== 'classic' && (

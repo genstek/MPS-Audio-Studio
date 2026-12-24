@@ -66,7 +66,7 @@ test('LAS-35: live stem playback through per-stem chains equals the offline rend
   }, { vocal: vocalChain(), master: defaultChain(), rate: RATE });
   test.info().annotations.push({ type: 'parity', description: `largest live/offline difference ${result.largest.toExponential(2)} over ${result.frames} frames (mix peak ${result.energy.toFixed(3)})` });
   expect(result.energy).toBeGreaterThan(0.1); // a real mix was compared
-  expect(result.latency).toBe(77);
+  expect(result.latency).toBe(131);
   expect(result.largest).toBeLessThan(1e-4);
 });
 

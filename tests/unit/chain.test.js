@@ -36,7 +36,7 @@ describe('LAS-27 chain settings schema', () => {
     const text = serializeChain(params);
     expect(parseChain(text)).toEqual(params);
     expect(serializeChain(parseChain(text))).toBe(text); // stable text
-    expect(JSON.parse(text)).toMatchObject({ schema: 'mps-chain', version: 6, order: ['eq', 'toneEq', 'deEsser', 'compressor', 'space', 'limiter'], space: { enabled: false } });
+    expect(JSON.parse(text)).toMatchObject({ schema: 'mps-chain', version: 7, order: ['eq', 'toneEq', 'deEsser', 'compressor', 'saturation', 'space', 'limiter'], space: { enabled: false } });
   });
 
   test('every band keeps its own frequency, gain, Q and type in the serialised text', () => {
@@ -231,8 +231,8 @@ describe('LAS-27 limiter', () => {
     expect(db(finePeak(out))).toBeLessThanOrEqual(-1 + 0.1);
   }, 60_000);
 
-  test('latency: the delay is look-ahead + 12 samples, compensated in offline renders', () => {
-    for (const [rate, expected] of [[44100, 77], [48000, 83], [96000, 155]]) {
+  test('latency: the delay is look-ahead + 12 samples + the 54 of the saturation, compensated in offline renders', () => {
+    for (const [rate, expected] of [[44100, 131], [48000, 137], [96000, 209]]) {
       const chain = createChain(neutral({ limiter: { enabled: true } }), rate, 1);
       expect(chain.latency).toBe(expected);
       const input = new Float32Array(512); input[10] = 0.5;

@@ -25,7 +25,7 @@ describe('preset files', () => {
     expect(migratedFrom).toBeNull();
     expect(loaded).toEqual(preset);
     expect(loaded.chain.eq.mode).toBe('independent');
-    expect(loaded.chain.order).toEqual(['eq', 'toneEq', 'deEsser', 'compressor', 'space', 'limiter']);
+    expect(loaded.chain.order).toEqual(['eq', 'toneEq', 'deEsser', 'compressor', 'saturation', 'space', 'limiter']);
   });
 
   test('an LAS-28 settings file (mps-chain v1) is migrated into a preset, with Space off (LAS-64)', () => {
@@ -35,10 +35,10 @@ describe('preset files', () => {
     expect(migrated.chain.space.enabled).toBe(false);
   });
 
-  test('a current settings file (mps-chain v6) becomes a preset unchanged', () => {
+  test('a current settings file (mps-chain v7) becomes a preset unchanged', () => {
     const chain = { ...customChain(), space: { enabled: true, mix: 30, preDelay: 25, decay: 2.2, damping: 50 } };
     const { preset: migrated, migratedFrom } = parsePresetFile(serializeChain(chain), 'hall.json');
-    expect(migratedFrom).toBe('mps-chain v6 settings file');
+    expect(migratedFrom).toBe('mps-chain v7 settings file');
     expect(migrated.chain).toEqual(chain);
   });
 

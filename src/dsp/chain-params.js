@@ -7,12 +7,14 @@
 // Version 4 adds the de-esser between EQ and compressor, switched off in earlier settings.
 // Version 5 adds `dynamic` to every EQ band, switched off in earlier settings.
 // Version 6 adds the tone EQ after the EQ, switched off in earlier settings.
+// Version 7 adds the saturation after the compressor, switched off in earlier settings.
 export const CHAIN_SCHEMA = 'mps-chain';
-export const CHAIN_VERSION = 6;
-export const CHAIN_ORDER = ['eq', 'toneEq', 'deEsser', 'compressor', 'space', 'limiter'];
+export const CHAIN_VERSION = 7;
+export const CHAIN_ORDER = ['eq', 'toneEq', 'deEsser', 'compressor', 'saturation', 'space', 'limiter'];
 const CHAIN_ORDER_V1 = ['eq', 'compressor', 'limiter'];
 const CHAIN_ORDER_V2 = ['eq', 'compressor', 'space', 'limiter']; // also version 3
 const CHAIN_ORDER_V4 = ['eq', 'deEsser', 'compressor', 'space', 'limiter']; // also version 5
+const CHAIN_ORDER_V6 = ['eq', 'toneEq', 'deEsser', 'compressor', 'space', 'limiter'];
 export const BANDS_PER_CHANNEL = 24;
 // What each mode does is described and measured in docs/audio-engineering/COMPRESSOR_MODES.md.
 export const COMPRESSOR_MODES = ['transparent', 'opto', 'fet', 'bus'];
@@ -49,7 +51,9 @@ export const BOUNDS = {
   toneMid: [-10, 10], // dB
   toneAirHz: [4000, 16000], // Hz
   toneAir: [0, 12], // dB
-  mix: [0, 100], // % wet (Space)
+  saturationDrive: [0, 18], // dB, how early the curve bends
+  saturationOutput: [-12, 18], // dB
+  mix: [0, 100], // % wet (Space, saturation)
   preDelay: [0, 200], // ms
   decay: [0.2, 10], // s, time for the reverb to fall by 60 dB (RT60) at low frequencies
   damping: [0, 100], // %, how much faster high frequencies die away
@@ -67,6 +71,9 @@ export const DYNAMIC_STEREO = ['link', 'lr', 'ms'];
 export const defaultBandDynamic = () => ({ enabled: false, thresholdDb: -30, rangeDb: -6, attackMs: 10, releaseMs: 150, stereo: 'link' });
 // What the tone EQ does is described and measured in docs/audio-engineering/TONE_EQ.md.
 export const defaultToneEq = () => ({ enabled: false, lowHz: 60, lowBoostDb: 0, lowCutDb: 0, midHz: 2000, midDb: 0, airHz: 10000, airDb: 0 });
+// What the saturation does is described and measured in docs/audio-engineering/SATURATION.md.
+export const SATURATION_CURVES = ['symmetric', 'asymmetric'];
+export const defaultSaturation = () => ({ enabled: false, curve: 'symmetric', driveDb: 6, mix: 100, outputDb: 0 });
 export const DE_ESSER_MODES = ['split', 'wideband'];
 export const defaultDeEsser = () => ({ enabled: false, mode: 'split', detectHz: 6500, detectQ: 1, thresholdDb: -30, rangeDb: 6, attackMs: 1, releaseMs: 80 });
 export const defaultSpace = () => ({ enabled: false, mix: 20, preDelay: 20, decay: 1.8, damping: 40 });
@@ -90,7 +97,12 @@ const MIGRATIONS = {
   // v5 → v6 (#56): the tone EQ is added, switched off.
   5: params => {
     checkOrder(params.order, CHAIN_ORDER_V4);
-    return { ...params, version: 6, order: [...CHAIN_ORDER], toneEq: defaultToneEq() };
+    return { ...params, version: 6, order: [...CHAIN_ORDER_V6], toneEq: defaultToneEq() };
+  },
+  // v6 → v7 (#56): the saturation is added, switched off.
+  6: params => {
+    checkOrder(params.order, CHAIN_ORDER_V6);
+    return { ...params, version: 7, order: [...CHAIN_ORDER], saturation: defaultSaturation() };
   },
 };
 
@@ -120,6 +132,7 @@ export function defaultChain() {
     toneEq: defaultToneEq(),
     deEsser: defaultDeEsser(),
     compressor: { enabled: false, threshold: -18, ratio: 2, attack: 10, release: 150, knee: 6, makeup: 0, detector: 'peak', ...COMPRESSOR_V3 },
+    saturation: defaultSaturation(),
     space: defaultSpace(),
     limiter: { enabled: true, ceiling: -1, inputGain: 0, release: 100 },
   };
@@ -196,6 +209,7 @@ export function validateChain(input) {
   const toneEq = object(params.toneEq, 'Tone EQ');
   const deEsser = object(params.deEsser, 'De-esser');
   const compressor = object(params.compressor, 'Compressor');
+  const saturation = object(params.saturation, 'Saturation');
   const limiter = object(params.limiter, 'Limiter');
   const space = object(params.space, 'Space');
   return {
@@ -239,6 +253,13 @@ export function validateChain(input) {
       detector: oneOf(compressor.detector, ['peak', 'rms'], 'Compressor detector'),
       mode: oneOf(compressor.mode, COMPRESSOR_MODES, 'Compressor mode'),
       sidechainHpHz: number(compressor.sidechainHpHz, BOUNDS.sidechainHpHz, 'Compressor detector high-pass'),
+    },
+    saturation: {
+      enabled: boolean(saturation.enabled, 'Saturation enabled'),
+      curve: oneOf(saturation.curve, SATURATION_CURVES, 'Saturation curve'),
+      driveDb: number(saturation.driveDb, BOUNDS.saturationDrive, 'Saturation drive'),
+      mix: number(saturation.mix, BOUNDS.mix, 'Saturation mix'),
+      outputDb: number(saturation.outputDb, BOUNDS.saturationOutput, 'Saturation output'),
     },
     space: {
       enabled: boolean(space.enabled, 'Space enabled'),

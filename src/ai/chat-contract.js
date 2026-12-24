@@ -30,6 +30,7 @@ export const CAPABILITIES = Object.freeze({
   'tone-eq': { label: 'Tone EQ (broad lows, mids and air)', available: true, executable: false, where: 'Mixer → Edit tone (manual)' },
   'master-compressor': { label: 'Master compressor', available: true, executable: false, where: 'Mixer → Edit compressor (manual)' },
   'de-esser': { label: 'De-esser', available: true, executable: false, where: 'Mixer → Edit de-esser (manual)' },
+  saturation: { label: 'Saturation', available: true, executable: false, where: 'Mixer → Edit saturation (manual)' },
   'master-space': { label: 'Space (algorithmic reverb)', available: true, executable: false, where: 'Mixer → Edit space (manual)' },
   'master-limiter': { label: 'Master limiter (true-peak ceiling)', available: true, executable: false, where: 'Mixer → Edit limiter (manual)' },
   'stem-width': { label: 'Per-stem stereo width (LAS-128)', available: true, executable: false, where: 'Stems mixer → width per stem (manual)' },
