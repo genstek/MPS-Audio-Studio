@@ -205,6 +205,11 @@ export function createChain(initialParams, sampleRate, channelCount) {
   };
   // Space (reverb) state, sized for this sample rate.
   const sp = createSpace(sampleRate);
+  // What the de-esser hears (`listen`) waits here as long as the signal does in the saturation stage, so that switching stays in time.
+  const heard = Array.from({ length: 2 }, () => new Float64Array(SATURATION_DELAY));
+  let heardAt = 0;
+  const resetDeEsser = () => { deEsser.reset(); heard.forEach(line => line.fill(0)); };
+
   // Processor mix: 0 = bypassed, 1 = processing; ramps linearly toward its target.
   // `listen` plays the de-esser's band instead of the signal. It is not a setting: only the live node can
   // switch it on (setListen), so no file, preset or export can carry it.
@@ -265,7 +270,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
     }
     // After full bypass the de-esser starts from silence at its new settings.
     const deEsserIdle = mix.deEsser === 0 && mix.listen === 0;
-    if (deEsserIdle) deEsser.reset();
+    if (deEsserIdle) resetDeEsser();
     deEsser.set(params.deEsser, immediate || deEsserIdle);
     if (mix.multiband === 0) multiband.reset();
     multiband.set(params.multiband, immediate || mix.multiband === 0);
@@ -291,7 +296,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
     for (const dynamic of dynamics) dynamic.reset();
     tone = toneStates();
     clearSpace(sp);
-    deEsser.reset();
+    resetDeEsser();
     multiband.reset();
     saturation.reset();
     bass.reset();
@@ -379,8 +384,11 @@ export function createChain(initialParams, sampleRate, channelCount) {
       let heardL = 0, heardR = 0;
       if (mix.deEsser > 0 || mix.listen > 0) {
         deEsser.process(l, r);
-        heardL = deEsser.band[0];
-        heardR = deEsser.band[1];
+        heardL = heard[0][heardAt];
+        heardR = heard[1][heardAt];
+        heard[0][heardAt] = deEsser.band[0];
+        heard[1][heardAt] = deEsser.band[1];
+        heardAt = (heardAt + 1) % SATURATION_DELAY;
         if (mix.deEsser > 0) {
           l += (deEsser.out[0] - l) * mix.deEsser;
           if (channelCount === 2) r += (deEsser.out[1] - r) * mix.deEsser;
@@ -624,7 +632,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
     process,
     setParams: next => applyParams(next, false),
     setListen(on) {
-      if (on && mix.deEsser === 0 && mix.listen === 0) deEsser.reset();
+      if (on && mix.deEsser === 0 && mix.listen === 0) resetDeEsser();
       mixTarget.listen = on ? 1 : 0;
     },
     // Clears all filter, reverb and delay states at once (unload / replacement, LAS-64): the source

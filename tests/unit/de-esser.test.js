@@ -180,4 +180,16 @@ describe('in the chain', () => {
     const after = play();
     expect(level(after, 200)).toBeCloseTo(-12, 2);
   });
+
+  test('the band is as late as the sound it replaces', () => {
+    const rate = 48000;
+    const chain = createChain(only({ enabled: false }), rate, 1);
+    chain.setListen(true);
+    const play = input => { const out = new Float32Array(input.length); for (let n = 0; n < input.length; n += 128) chain.process([input.subarray(n, n + 128)], [out.subarray(n, n + 128)], 128); return out; };
+    play(new Float32Array(12800)); // the switch-over is finished
+    const impulse = new Float32Array(1280);
+    impulse[100] = 0.5;
+    const out = play(impulse);
+    expect(out.findIndex(value => value !== 0)).toBe(100 + chain.latency);
+  });
 });

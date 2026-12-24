@@ -49,6 +49,7 @@ describe('intent classification is bounded and deterministic', () => {
     ['Widen guitar/keys without moving vocal/bass', 'stereo'], ['Is it mono safe?', 'stereo'], ['reduce harsh vocal', 'tonal'],
     ['inspect dip at 3:08', 'position'], ['prepare 96k/24bit export', 'sample-rate'], ['add a de-esser', 'de-esser'], ['add a dynamic eq', 'dynamic-eq'], ['add multiband compression', 'multiband'], ['add automation', 'unsupported'],
     ['Can Claude listen to my mix?', 'providers'], ['What is loaded?', 'context'], ['help', 'help'], ['write me a poem', 'unknown'],
+    ['what does the bass enhancer do', 'bass'], ['энхансер баса', 'bass'], ['too much bass', 'tonal'],
   ])('%s → %s', (text, intent) => expect(classifyIntent(text)).toBe(intent));
 });
 
