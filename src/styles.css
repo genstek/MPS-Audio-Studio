@@ -574,3 +574,13 @@ dialog .file-picker { grid-area: auto; }
 }
 .ai-slot { margin-top: 6px; }
 .coproducer-toggle { width: 100%; }
+
+/* Live output readings in the compressor and limiter editors (issue #56) */
+.live-meters { display: grid; gap: 6px; }
+.live-meters .fine-print { margin: 0; }
+.gr-history { width: 100%; height: 64px; background: #11161a; border: 1px solid #39434c; border-radius: 3px; }
+.gr-history line { stroke: #2c353d; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.gr-history rect { fill: #d7af6c; }
+.live-meters dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px 14px; margin: 0; }
+.live-meters dt { font-size: 11px; color: #aebac4; }
+.live-meters dd { margin: 0; font-size: 14px; font-variant-numeric: tabular-nums; }

@@ -87,7 +87,7 @@ Each row is intended to be its own issue and PR. Nothing below is created yet (s
 | 1 | Shared DSP fixture harness: synthetic copyright-free signals (sines, sweeps, noise with fixed seed, impulses, clipped/NaN buffers) at 44.1/48/96 kHz; helper assertions (magnitude response, gain-reduction, null test, finite output) | 0 | P0 enabler |
 | 2 | Gate-0 gaps: Undo/Redo independence test, load/unload/seek/param-change soak | 1 | P0 |
 | 3 | Docs drift fix (`SCRUM-6_AUDIT.md`, `DSP_SPEC.md`) | 0 | P0 docs |
-| 4 | **Monitoring bus**: live GR history, momentary/short-term LUFS, TP, correlation | 1 | P1 (item 5) — first DSP-adjacent slice, no audio change |
+| 4 | **Monitoring bus**: live GR history, momentary/short-term LUFS, TP, correlation | 1 | **Done** (item 5): `src/dsp/live-meters.js` in the chain worklet, shown in the compressor and limiter editors; compared with the offline analysis in `tests/unit/live-meters.test.js`. No audio change |
 | 5 | Compressor sidechain HP + modes | 1, 4 | P1 (item 4) |
 | 6 | De-esser | 1, 4 | P1 (item 3) |
 | 7 | Dynamic EQ | 1, 4, 6 detector reuse | P1 (item 1) |

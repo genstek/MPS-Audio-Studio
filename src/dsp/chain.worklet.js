@@ -1,9 +1,11 @@
 /* global AudioWorkletProcessor, registerProcessor, sampleRate -- AudioWorkletGlobalScope */
 import { createChain } from './chain.js';
+import { createLiveMeters } from './live-meters.js';
 
 // Real-time preview of the mastering chain (LAS-27). The same createChain() code renders exports
 // offline, so preview and export share one implementation. Settings arrive as messages; meters
-// (largest gain reduction since the last report) are posted about 30 times a second.
+// (largest gain reduction since the last report) are posted about 30 times a second,
+// and every 100 ms with `output`: loudness, true peak and correlation of what the chain put out.
 const METER_INTERVAL_SECONDS = 1 / 30;
 
 class ChainProcessor extends AudioWorkletProcessor {
@@ -15,10 +17,12 @@ class ChainProcessor extends AudioWorkletProcessor {
     this.compressorPeak = 0;
     this.limiterPeak = 0;
     this.sendMeters = false;
+    this.output = createLiveMeters(sampleRate, processorOptions.channelCount);
+    this.reading = null;
     this.port.onmessage = ({ data }) => {
       // LAS-64: clear every state (reverb tail, limiter delay) when the track is removed or replaced.
-      if (data.type === 'reset') { this.chain.reset(); return; }
-      if (data.type === 'meters') { this.sendMeters = data.enabled; return; }
+      if (data.type === 'reset') { this.chain.reset(); this.output.reset(); return; }
+      if (data.type === 'meters') { this.sendMeters = data.enabled; this.output.reset(); return; }
       if (data.type !== 'params') return;
       try {
         this.chain.setParams(data.params);
@@ -39,9 +43,11 @@ class ChainProcessor extends AudioWorkletProcessor {
     const { compressorGainReductionDb, limiterGainReductionDb } = this.chain.meters;
     this.compressorPeak = Math.max(this.compressorPeak, compressorGainReductionDb);
     this.limiterPeak = Math.max(this.limiterPeak, limiterGainReductionDb);
+    this.reading = this.output.process(output, frames) ?? this.reading;
     this.sinceMeter += frames;
     if (this.sinceMeter >= this.meterEvery) {
-      this.port.postMessage({ type: 'meters', compressorGainReductionDb: this.compressorPeak, limiterGainReductionDb: this.limiterPeak });
+      this.port.postMessage({ type: 'meters', compressorGainReductionDb: this.compressorPeak, limiterGainReductionDb: this.limiterPeak, output: this.reading });
+      this.reading = null;
       this.sinceMeter = 0;
       this.compressorPeak = 0;
       this.limiterPeak = 0;
