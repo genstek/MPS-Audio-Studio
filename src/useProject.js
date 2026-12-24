@@ -166,7 +166,7 @@ export function useProject({ engine, chain, listening, listen, windows, setWindo
     if (!file) return;
     let doc;
     try {
-      if (file.size > PROJECT_FILE_LIMIT) throw new Error('Project files hold settings only; this file is over 16 MiB.');
+      if (file.size > PROJECT_FILE_LIMIT) throw new Error('Project files hold settings only; this file is over 32 MiB.');
       doc = parseProject(await file.text());
     } catch (failure) {
       setProblem(`${file.name}: ${failure.message} Nothing was changed.`);

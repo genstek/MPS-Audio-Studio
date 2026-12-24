@@ -24,7 +24,7 @@ Pause, stop, seek, an offset change, a removed stem and every edit cancel what w
 
 ## Files
 
-Project and stem-session files store the lanes and a `trackId` per strip. Both fields are additive (no version bump): older files load with automation off. An older studio ignores the fields and drops them on its next save. With identical WAVs on several strips, recall goes to the strip with the same `trackId` first, then by load order as before. The project file limit is now 16 MiB, which 24 stems with full lanes fit in.
+Project and stem-session files store the lanes and a `trackId` per strip. Both fields are additive (no version bump): older files load with automation off. An older studio ignores the fields and drops them on its next save. With identical WAVs on several strips, recall goes to the strip with the same `trackId` first, then by load order as before. The project file limit is now 32 MiB, which 24 stems with full lanes fit in.
 
 ## Evidence and limits
 

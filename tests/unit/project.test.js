@@ -76,7 +76,7 @@ describe('LAS-69 project files', () => {
     refuse({ ...sample(), chain: { ...sample().chain, limiter: { ...sample().chain.limiter, ceiling: 3 } } }, "The project's settings are invalid");
     refuse({ ...sample(), layout: { windows: { eq: { open: true, x: 'left', y: 0 } } } }, 'window position');
     expect(() => parseProject('{}')).toThrow(ProjectFileError);
-    expect(PROJECT_FILE_LIMIT).toBe(16 * 1024 * 1024);
+    expect(PROJECT_FILE_LIMIT).toBe(32 * 1024 * 1024);
   });
 
   test('names are cleaned for display and file names', () => {

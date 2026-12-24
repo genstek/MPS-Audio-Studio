@@ -179,9 +179,10 @@ describe('files', () => {
 
   test('the largest possible project stays within the file limit', () => {
     const full = { enabled: true, points: Array.from({ length: MAX_POINTS }, (_, i) => ({ time: 1000 + i * 0.123456789, value: -0.123456789012345, curve: 'linear' })) };
-    const one = { ...strip, size: 1, chain: strip.params, automation: { pan: full, width: { ...full, points: full.points.map(p => ({ ...p, value: 1.123456789012345 })) } } };
+    const positive = { ...full, points: full.points.map(p => ({ ...p, value: 0.123456789012345 })) };
+    const one = { ...strip, size: 1, chain: strip.params, automation: { pan: full, width: { ...full, points: full.points.map(p => ({ ...p, value: 1.123456789012345 })) }, send: positive } };
     const text = serializeProject({ schema: 'mps-project', version: 1, project: { id: 'p', name: 'P' }, media: { stems: Array.from({ length: 24 }, () => one) }, chain: defaultChain() });
-    expect(text.length).toBeLessThan(16 * 1024 * 1024);
+    expect(text.length).toBeLessThan(32 * 1024 * 1024);
   });
 
   test('identical WAVs: recall follows the track ID first, then load order', () => {

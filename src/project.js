@@ -18,7 +18,7 @@ import { StemWidthError, validateStemWidth } from './dsp/stem-width.js';
 // position, analysis and comparison results, proposals in progress, undo history.
 export const PROJECT_SCHEMA = 'mps-project';
 export const PROJECT_VERSION = 1;
-export const PROJECT_FILE_LIMIT = 16 * 1024 * 1024; // settings only; 24 stems with full automation lanes take about 12 MiB
+export const PROJECT_FILE_LIMIT = 32 * 1024 * 1024; // settings only; 24 stems with full automation lanes take about 21 MiB
 export const PROJECT_EXTENSION = '.mps-project.json';
 const WINDOWS = ['eq', 'dynamics', 'limiter', 'space'];
 
