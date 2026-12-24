@@ -14,6 +14,12 @@ export const RAMP_SECONDS = 0.02;
 export const LOOKAHEAD_SECONDS = 0.0015;
 const COEFFICIENT_INTERVAL = 32;
 const RMS_SECONDS = 0.01;
+// Compressor modes (#56). The slow stage of Opto and Bus builds up over SLOW_ATTACK_SECONDS and recovers
+// SLOW_RELEASE times slower than Release, so short peaks are let go quickly and long ones slowly. FET
+// attacks faster the further there is to go: at FET_SPEED_DB the speed doubles, at twice that it triples.
+export const SLOW_ATTACK_SECONDS = 0.3;
+export const SLOW_RELEASE = 5;
+const FET_SPEED_DB = 6;
 const TINY = 1e-30; // filter states below this are set to zero (no subnormal slow-downs)
 
 const dbToGain = db => 10 ** (db / 20);
@@ -159,7 +165,9 @@ export function createChain(initialParams, sampleRate, channelCount) {
   const eqBandsFor = channel => (params.eq.mode === 'link' || channel === 0 ? params.eq.left : params.eq.right);
 
   // Compressor state.
-  const comp = { gainDb: 0, envelope: 0, threshold: 0, ratio: 1, knee: 0, makeup: 0, attack: 0, release: 0, levelsSet: false };
+  // gainDb: the reduction of the set attack and release; slowDb: the slow stage; reductionDb: what is applied.
+  // sidechain: detector high-pass states per channel, its cutoff, and its mix (0 = the detector hears the signal).
+  const comp = { gainDb: 0, slowDb: 0, reductionDb: 0, mode: 'transparent', envelope: 0, sidechain: [{ s1: 0, s2: 0 }, { s1: 0, s2: 0 }], cutoff: 0, cutoffFor: -1, a1: 0, a2: 0, a3: 0, threshold: 0, ratio: 1, knee: 0, makeup: 0, attack: 0, release: 0, levelsSet: false };
   // Limiter state: per channel a history for the true-peak detector and two delay lines.
   const historyLength = TAPS + 1;
   const sums = new Float64Array(BRANCH_COUNT); // detector work area (no allocation per sample)
@@ -179,8 +187,8 @@ export function createChain(initialParams, sampleRate, channelCount) {
   // Space (reverb) state, sized for this sample rate.
   const sp = createSpace(sampleRate);
   // Processor mix: 0 = bypassed, 1 = processing; ramps linearly toward its target.
-  const mix = { eq: 0, compressor: 0, space: 0, limiter: 0 };
-  const mixTarget = { eq: 0, compressor: 0, space: 0, limiter: 0 };
+  const mix = { eq: 0, compressor: 0, sidechain: 0, space: 0, limiter: 0 };
+  const mixTarget = { eq: 0, compressor: 0, sidechain: 0, space: 0, limiter: 0 };
 
   const meters = { compressorGainReductionDb: 0, limiterGainReductionDb: 0, nonFiniteInputs: 0, resets: 0 };
   let clock = 0; // samples processed so far: EQ ramp steps fall on the same samples for any block size
@@ -199,6 +207,21 @@ export function createChain(initialParams, sampleRate, channelCount) {
     comp.attack = Math.exp(-1 / ((compressor.attack / 1000) * sampleRate));
     comp.release = Math.exp(-1 / ((compressor.release / 1000) * sampleRate));
     comp.rms = Math.exp(-1 / (RMS_SECONDS * sampleRate));
+    comp.slowAttack = Math.exp(-1 / (SLOW_ATTACK_SECONDS * sampleRate));
+    comp.slowRelease = Math.exp(-1 / (SLOW_RELEASE * (compressor.release / 1000) * sampleRate));
+    // Both stages go on from the reduction that is applied now, so a change of mode makes no step.
+    if (compressor.mode !== comp.mode) {
+      comp.mode = compressor.mode;
+      comp.gainDb = comp.slowDb = comp.reductionDb;
+    }
+    // Switched off, the filter fades out at the cutoff it had.
+    mixTarget.sidechain = compressor.sidechainHpHz > 0 ? 1 : 0;
+    if (compressor.sidechainHpHz > 0) comp.cutoffTarget = compressor.sidechainHpHz;
+    if (immediate) mix.sidechain = mixTarget.sidechain;
+    if (immediate || mix.sidechain === 0) {
+      comp.cutoff = comp.cutoffTarget ?? 0;
+      for (const state of comp.sidechain) state.s1 = state.s2 = 0;
+    }
     comp.target = { threshold: compressor.threshold, ratio: compressor.ratio, knee: compressor.knee, makeup: compressor.makeup };
     lim.releaseCoefficient = Math.exp(-1 / ((limiter.release / 1000) * sampleRate));
     lim.target = { ceiling: dbToGain(limiter.ceiling), inputGain: dbToGain(limiter.inputGain) };
@@ -231,8 +254,9 @@ export function createChain(initialParams, sampleRate, channelCount) {
   function clearAll() {
     eqBands = eqBands.map((_, c) => eqBandsFor(c).map(band => bandState(band, sampleRate)));
     clearSpace(sp);
-    comp.gainDb = 0;
+    comp.gainDb = comp.slowDb = comp.reductionDb = 0;
     comp.envelope = 0;
+    for (const state of comp.sidechain) state.s1 = state.s2 = 0;
     for (const list of [lim.history, lim.wet, lim.dry]) list.forEach(buffer => buffer.fill(0));
     lim.box.fill(1); lim.boxSum = lookahead; lim.envelope = 1; lim.minHead = 0; lim.minTail = 0;
   }
@@ -240,6 +264,17 @@ export function createChain(initialParams, sampleRate, channelCount) {
   function resetState() {
     meters.resets++;
     clearAll();
+  }
+
+  // The compressor detector's high-pass (12 dB per octave, Butterworth), as a state variable filter that
+  // stays stable while its cutoff moves. The sound itself never passes through it.
+  function sidechain(x, state) {
+    const v3 = x - state.s2;
+    const v1 = comp.a1 * state.s1 + comp.a2 * v3;
+    const v2 = state.s2 + comp.a2 * state.s1 + comp.a3 * v3;
+    state.s1 = 2 * v1 - state.s1;
+    state.s2 = 2 * v2 - state.s2;
+    return x + (-Math.SQRT2 * v1 - v2) * mix.sidechain;
   }
 
   // Processes `frames` samples from inputs[c] into outputs[c] (Float32Array or Float64Array).
@@ -287,12 +322,28 @@ export function createChain(initialParams, sampleRate, channelCount) {
         comp.ratio = follow(comp.ratio, comp.target.ratio);
         comp.knee = follow(comp.knee, comp.target.knee);
         comp.makeup = follow(comp.makeup, comp.target.makeup);
+        let dl = l, dr = r;
+        moveMix('sidechain');
+        if (mix.sidechain > 0) {
+          comp.cutoff = follow(comp.cutoff, comp.cutoffTarget);
+          if (comp.cutoff !== comp.cutoffFor) {
+            const g = Math.tan((Math.PI * comp.cutoff) / sampleRate);
+            comp.a1 = 1 / (1 + g * (g + Math.SQRT2));
+            comp.a2 = g * comp.a1;
+            comp.a3 = g * comp.a2;
+            comp.cutoffFor = comp.cutoff;
+          }
+          dl = sidechain(l, comp.sidechain[0]);
+          if (channelCount === 2) dr = sidechain(r, comp.sidechain[1]);
+        }
+        // Bus follows the average power of the channels, the other modes the louder channel.
+        const average = comp.mode === 'bus' && channelCount === 2;
         let level;
         if (params.compressor.detector === 'rms') {
-          comp.envelope = comp.rms * comp.envelope + (1 - comp.rms) * Math.max(l * l, r * r);
+          comp.envelope = comp.rms * comp.envelope + (1 - comp.rms) * (average ? (dl * dl + dr * dr) / 2 : Math.max(dl * dl, dr * dr));
           level = Math.sqrt(comp.envelope);
         } else {
-          level = Math.max(Math.abs(l), Math.abs(r));
+          level = average ? Math.sqrt((dl * dl + dr * dr) / 2) : Math.max(Math.abs(dl), Math.abs(dr));
         }
         const x = 20 * Math.log10(level > 1e-12 ? level : 1e-12);
         const over = x - comp.threshold;
@@ -300,14 +351,23 @@ export function createChain(initialParams, sampleRate, channelCount) {
         if (2 * over < -comp.knee) target = 0;
         else if (comp.knee > 0 && 2 * Math.abs(over) <= comp.knee) target = (1 / comp.ratio - 1) * (over + comp.knee / 2) ** 2 / (2 * comp.knee);
         else target = over / comp.ratio - over;
-        comp.gainDb = target < comp.gainDb ? comp.attack * comp.gainDb + (1 - comp.attack) * target : comp.release * comp.gainDb + (1 - comp.release) * target;
+        const attack = comp.mode === 'fet' && target < comp.gainDb ? comp.attack ** (1 + (comp.gainDb - target) / FET_SPEED_DB) : comp.attack;
+        comp.gainDb = target < comp.gainDb ? attack * comp.gainDb + (1 - attack) * target : comp.release * comp.gainDb + (1 - comp.release) * target;
         if (comp.gainDb > -1e-12) comp.gainDb = 0; // exactly unity gain below the threshold
-        const gain = dbToGain(comp.gainDb + comp.makeup);
+        comp.reductionDb = comp.gainDb;
+        if (comp.mode === 'opto' || comp.mode === 'bus') {
+          comp.slowDb = target < comp.slowDb ? comp.slowAttack * comp.slowDb + (1 - comp.slowAttack) * target : comp.slowRelease * comp.slowDb + (1 - comp.slowRelease) * target;
+          if (comp.slowDb > -1e-12) comp.slowDb = 0;
+          // Opto: half of the reduction comes and goes with each stage. Bus: the set attack and release
+          // work as they are, but the last half of the slow stage is held longer.
+          comp.reductionDb = comp.mode === 'opto' ? (comp.gainDb + comp.slowDb) / 2 : Math.min(comp.gainDb, comp.slowDb / 2);
+        }
+        const gain = dbToGain(comp.reductionDb + comp.makeup);
         if (mix.compressor > 0) {
           const cl = l * gain, cr = r * gain;
           l = mix.compressor === 1 ? cl : l + (cl - l) * mix.compressor;
           r = mix.compressor === 1 ? cr : r + (cr - r) * mix.compressor;
-          if (-comp.gainDb > compressorPeak) compressorPeak = -comp.gainDb;
+          if (-comp.reductionDb > compressorPeak) compressorPeak = -comp.reductionDb;
         }
       }
 
@@ -428,7 +488,11 @@ export function createChain(initialParams, sampleRate, channelCount) {
     meters.compressorGainReductionDb = compressorPeak;
     meters.limiterGainReductionDb = limiterPeak;
     // Guard: a state that is no longer finite (it should never happen) resets the chain.
-    let healthy = Number.isFinite(comp.gainDb) && Number.isFinite(lim.envelope) && Number.isFinite(lim.boxSum);
+    for (const state of comp.sidechain) {
+      if (Math.abs(state.s1) < TINY) state.s1 = 0;
+      if (Math.abs(state.s2) < TINY) state.s2 = 0;
+    }
+    let healthy = Number.isFinite(comp.gainDb) && Number.isFinite(comp.slowDb) && comp.sidechain.every(state => Number.isFinite(state.s1) && Number.isFinite(state.s2)) && Number.isFinite(lim.envelope) && Number.isFinite(lim.boxSum);
     for (let i = 0; i < LINES; i++) {
       if (!Number.isFinite(sp.lowpass[i])) healthy = false;
       if (Math.abs(sp.lowpass[i]) < TINY) sp.lowpass[i] = 0;

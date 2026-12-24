@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { analyze } from '../../src/dsp/analysis.js';
 import { renderChain } from '../../src/dsp/chain.js';
-import { defaultChain, validateChain } from '../../src/dsp/chain-params.js';
+import { COMPRESSOR_V3, defaultChain, validateChain } from '../../src/dsp/chain-params.js';
 import { renderSegment } from '../../src/dsp/segment-render.js';
 import { atStrength, GUARDS, proposeChain } from '../../src/proposal.js';
 import { designBand } from '../../src/dsp/eq-design.js';
@@ -84,7 +84,7 @@ describe('reference-guided proposal', () => {
   test('a mix with a wide loudness range against a compressed reference: slow compression within the guard brings the range closer', () => {
     const loop = FIXTURES.programme(RATE);
     const wide = loop.map(channel => { const quiet = channel.map(v => v * 0.25); return f32(concat(quiet, quiet, channel, channel)); }); // quiet 8 s, loud 8 s
-    const squeezed = renderChain(validateChain({ ...defaultChain(), compressor: { enabled: true, threshold: -30, ratio: 4, attack: 30, release: 300, knee: 6, makeup: 6, detector: 'rms' } }), wide, RATE).channels;
+    const squeezed = renderChain(validateChain({ ...defaultChain(), compressor: { enabled: true, threshold: -30, ratio: 4, attack: 30, release: 300, knee: 6, makeup: 6, detector: 'rms', ...COMPRESSOR_V3 } }), wide, RATE).channels;
     const proposal = propose(wide, squeezed, { start: 3, end: 15 });
     const compressor = moduleOf(proposal, 'Compressor');
     expect(compressor.status).toBe('proposed');

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { createChain } from '../../src/dsp/chain.js';
-import { defaultChain, validateChain } from '../../src/dsp/chain-params.js';
+import { COMPRESSOR_V3, defaultChain, validateChain } from '../../src/dsp/chain-params.js';
 import { changedModules, compressorOutputDb, limiterOutputDb } from '../../src/previews.js';
 
 // LAS-63: the card and editor previews draw static curves from the settings. These tests check that
@@ -23,7 +23,7 @@ const only = changes => {
 
 describe('LAS-63 previews match the processors', () => {
   test('compressor curve (threshold, ratio, soft knee, makeup) equals the chain at steady levels', () => {
-    const compressor = { enabled: true, threshold: -24, ratio: 4, attack: 5, release: 50, knee: 8, makeup: 3, detector: 'peak' };
+    const compressor = { enabled: true, threshold: -24, ratio: 4, attack: 5, release: 50, knee: 8, makeup: 3, detector: 'peak', ...COMPRESSOR_V3 };
     const params = only({ compressor });
     for (const inputDb of [-48, -30, -27, -24, -21, -12, -3]) {
       expect(steadyOutputDb(params, inputDb), `${inputDb} dBFS in`).toBeCloseTo(compressorOutputDb(inputDb, compressor), 1);

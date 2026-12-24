@@ -35,10 +35,10 @@ describe('preset files', () => {
     expect(migrated.chain.space.enabled).toBe(false);
   });
 
-  test('a current settings file (mps-chain v2, with Space) becomes a preset unchanged', () => {
+  test('a current settings file (mps-chain v3) becomes a preset unchanged', () => {
     const chain = { ...customChain(), space: { enabled: true, mix: 30, preDelay: 25, decay: 2.2, damping: 50 } };
     const { preset: migrated, migratedFrom } = parsePresetFile(serializeChain(chain), 'hall.json');
-    expect(migratedFrom).toBe('mps-chain v2 settings file');
+    expect(migratedFrom).toBe('mps-chain v3 settings file');
     expect(migrated.chain).toEqual(chain);
   });
 
