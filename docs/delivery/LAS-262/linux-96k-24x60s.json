@@ -1,0 +1,86 @@
+{
+  "date": "2026-12-24T10:45:16.992Z",
+  "build": "ee6ffc2c2aca0d5cf18be7046927e532f294b7cd",
+  "uncommittedChanges": false,
+  "system": "linux 6.18.44-fc-v5705 x64",
+  "processor": "Intel(R) Xeon(R) Processor @ 2.10GHz × 4",
+  "memoryGiB": 15.7,
+  "session": {
+    "stems": 24,
+    "seconds": 60,
+    "rate": 96000,
+    "channels": 2,
+    "bitDepth": 16,
+    "fileMiB": 22
+  },
+  "steps": {
+    "load": {
+      "result": "completed",
+      "seconds": 6.5,
+      "peakMiB": 2166,
+      "processorPercent": 139
+    },
+    "recall with automation, delay and depth": {
+      "result": "completed",
+      "seconds": 0.3,
+      "peakMiB": 2205,
+      "processorPercent": 321
+    },
+    "playback, mouse still": {
+      "result": "completed",
+      "seconds": 11.3,
+      "peakMiB": 1797,
+      "processorPercent": 150,
+      "wallSeconds": 10.05,
+      "positionSeconds": 9.99,
+      "underruns": {
+        "events": 0,
+        "seconds": 0
+      }
+    },
+    "playback, mouse moving": {
+      "result": "completed",
+      "seconds": 11.2,
+      "peakMiB": 1810,
+      "processorPercent": 125,
+      "wallSeconds": 10.02,
+      "positionSeconds": 10,
+      "underruns": {
+        "events": 0,
+        "seconds": 0
+      }
+    },
+    "20 seeks while playing": {
+      "result": "completed",
+      "seconds": 1.1,
+      "peakMiB": 1804,
+      "processorPercent": 274
+    },
+    "cancelled render": {
+      "result": "completed",
+      "seconds": 3.2,
+      "peakMiB": 3131,
+      "processorPercent": 222
+    },
+    "master alone": {
+      "result": "completed",
+      "seconds": 100.6,
+      "peakMiB": 4218,
+      "processorPercent": 169
+    },
+    "master and every stem": {
+      "result": "completed",
+      "seconds": 152.5,
+      "peakMiB": 5737,
+      "processorPercent": 162
+    },
+    "reopen: load and recall": {
+      "result": "completed",
+      "seconds": 6.8,
+      "peakMiB": 4576,
+      "processorPercent": 147
+    }
+  },
+  "errors": [],
+  "browser": "156.0.8078.4"
+}
