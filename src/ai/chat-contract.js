@@ -30,6 +30,7 @@ export const CAPABILITIES = Object.freeze({
   'tone-eq': { label: 'Tone EQ (broad lows, mids and air)', available: true, executable: false, where: 'Mixer → Edit tone (manual)' },
   'master-compressor': { label: 'Master compressor', available: true, executable: false, where: 'Mixer → Edit compressor (manual)' },
   'de-esser': { label: 'De-esser', available: true, executable: false, where: 'Mixer → Edit de-esser (manual)' },
+  multiband: { label: 'Multiband compression', available: true, executable: false, where: 'Mixer → Edit multiband (manual)' },
   saturation: { label: 'Saturation', available: true, executable: false, where: 'Mixer → Edit saturation (manual)' },
   bass: { label: 'Bass enhancement (harmonics of the low end)', available: true, executable: false, where: 'Mixer → Edit bass (manual)' },
   'master-space': { label: 'Space (algorithmic reverb)', available: true, executable: false, where: 'Mixer → Edit space (manual)' },
@@ -37,7 +38,6 @@ export const CAPABILITIES = Object.freeze({
   'stem-width': { label: 'Per-stem stereo width (LAS-128)', available: true, executable: false, where: 'Stems mixer → width per stem (manual)' },
   'export-resample': { label: 'Export sample-rate conversion', available: true, executable: false, where: `Export: ${SUPPORTED_RATES.map(r => `${r / 1000} kHz`).join(', ')}` },
   'master-width': { label: 'Master stereo width / M-S processing', available: false, planned: 'M5 (separate DSP PR)' },
-  multiband: { label: 'Multiband compression', available: false, planned: 'M5 (separate DSP PR)' },
   automation: { label: 'Parameter automation / section-specific processing', available: false, planned: 'M5 (separate DSP PR)' },
   'section-analysis': { label: 'Time-resolved (per-section) spectral and stereo analysis', available: true, executable: false, where: 'Analyze → Timeline (original file, 2 s windows)' },
 });

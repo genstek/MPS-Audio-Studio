@@ -14,9 +14,10 @@ const INTENTS = [
   { id: 'providers', words: ['openai', 'chatgpt', 'gpt', 'claude', 'anthropic', 'gemini', 'grok', 'provider', 'model', 'llm', 'api key', 'нейросет', 'модел'] },
   { id: 'de-esser', words: ['de-ess', 'deess', 'de ess', 'sibilan', 'деэссер', 'сибилян'] },
   { id: 'dynamic-eq', words: ['dynamic eq', 'dynamic band', 'динамический эк', 'динамический eq', 'динамическая полос'] },
+  { id: 'multiband', words: ['multiband', 'multi-band', 'мультиполос', 'многополос'] },
   // Questions about the module only: plain “bass” is about the tonal balance.
   { id: 'bass', words: ['bass enhanc', 'enhance the bass', 'enhance bass', 'bass module', 'bass editor', 'bass harmonic', 'sub harmonic', 'энхансер', 'гармоник'] },
-  { id: 'unsupported', words: ['multiband', 'multi-band', 'automation', 'automate', 'мультиполос', 'автоматизац'] },
+  { id: 'unsupported', words: ['automation', 'automate', 'автоматизац'] },
   { id: 'sample-rate', words: ['sample rate', 'samplerate', 'upsampl', 'resampl', '96k', '96 k', '48k', '44.1', '88.2', 'khz', 'bit depth', '24-bit', '24 bit', 'дискретизац', 'частота дискрет', 'апсемпл', 'бит'] },
   { id: 'stereo', words: ['stereo', 'width', 'wide', 'widen', 'narrow', 'mono', 'correlation', 'phase', 'pan', 'side', 'стерео', 'ширин', 'шире', 'моно', 'фаз', 'панорам', 'корреляц'] },
   { id: 'peaks', words: ['peak', 'clip', 'headroom', 'true peak', 'dbtp', 'ceiling', 'distort', 'пик', 'клип', 'перегруз', 'запас'] },
@@ -251,6 +252,12 @@ const handlers = {
     }, context);
   },
 
+  multiband(context) {
+    return reply('multiband', 'The master chain has a multiband compressor: open it with Mixer → Edit multiband. Low, mid and high each have their own threshold, ratio, times and gain. With no reduction the sound passes unchanged. I cannot set it for you.', {
+      evidence: [{ kind: 'capability', label: CAPABILITIES.multiband.label, value: CAPABILITIES.multiband.where }],
+    }, context);
+  },
+
   bass(context) {
     return reply('bass', 'The master chain has bass enhancement: open it with Mixer → Edit bass. It adds harmonics of the low end, so that small speakers suggest the bass, and can cut the lowest frequencies. To change how loud the bass is, use the EQ. I cannot set it for you.', {
       evidence: [{ kind: 'capability', label: CAPABILITIES.bass.label, value: CAPABILITIES.bass.where }],
@@ -258,8 +265,8 @@ const handlers = {
   },
 
   unsupported(context) {
-    const ids = ['multiband', 'automation'];
-    return reply('unsupported', 'That processor is not implemented in MPS yet, so I cannot offer it or pretend to apply it. Today the master chain has EQ, tone EQ, de-esser, compressor, saturation, bass enhancement, Space and limiter; per-stem width is in the Stems mixer.', {
+    const ids = ['automation'];
+    return reply('unsupported', 'That processor is not implemented in MPS yet, so I cannot offer it or pretend to apply it. Today the master chain has EQ, tone EQ, de-esser, multiband compressor, compressor, saturation, bass enhancement, Space and limiter; per-stem width is in the Stems mixer.', {
       unsupported: ids.map(unsupportedItem),
       evidence: ['master-eq', 'master-compressor'].map(id => ({ kind: 'capability', label: CAPABILITIES[id].label, value: CAPABILITIES[id].where })),
     }, context);

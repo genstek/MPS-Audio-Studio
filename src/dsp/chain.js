@@ -3,11 +3,12 @@ import { BANDS_PER_CHANNEL, resolveForSampleRate, validateChain } from './chain-
 import { createDeEsser } from './de-esser.js';
 import { createDynamicBand } from './dynamic-band.js';
 import { designBand, IDENTITY } from './eq-design.js';
+import { createMultiband } from './multiband.js';
 import { SATURATION_DELAY, createSaturation } from './saturation.js';
 import { toneBands } from './tone-eq.js';
 import { HALF, TAPS, interpolationBranches } from './true-peak.js';
 
-// The mastering chain (LAS-27): EQ → tone EQ → de-esser (#56) → compressor → saturation → bass (#56) → space (LAS-64) → limiter, processed sample by sample with state
+// The mastering chain (LAS-27): EQ → tone EQ → de-esser → multiband (#56) → compressor → saturation → bass (#56) → space (LAS-64) → limiter, processed sample by sample with state
 // carried between blocks, so any block size gives the same output. The same code runs in the
 // AudioWorklet for preview (chain.worklet.js) and in renderChain() for offline export.
 //
@@ -178,6 +179,8 @@ export function createChain(initialParams, sampleRate, channelCount) {
   let tone = [];
   const toneStates = () => Array.from({ length: channelCount }, () => toneBands(params.toneEq).map(band => bandState(band, sampleRate, 1)));
   const deEsser = createDeEsser(sampleRate, channelCount);
+  const multiband = createMultiband(sampleRate, channelCount);
+  const multibandPeaks = new Float64Array(3);
   // Compressor state.
   // gainDb: the reduction of the set attack and release; slowDb: the slow stage; reductionDb: what is applied.
   // sidechain: detector high-pass states per channel, its cutoff, and its mix (0 = the detector hears the signal).
@@ -210,10 +213,10 @@ export function createChain(initialParams, sampleRate, channelCount) {
   // Processor mix: 0 = bypassed, 1 = processing; ramps linearly toward its target.
   // `listen` plays the de-esser's band instead of the signal. It is not a setting: only the live node can
   // switch it on (setListen), so no file, preset or export can carry it.
-  const mix = { eq: 0, toneEq: 0, deEsser: 0, listen: 0, compressor: 0, sidechain: 0, saturation: 0, bass: 0, space: 0, limiter: 0 };
-  const mixTarget = { eq: 0, toneEq: 0, deEsser: 0, listen: 0, compressor: 0, sidechain: 0, saturation: 0, bass: 0, space: 0, limiter: 0 };
+  const mix = { eq: 0, toneEq: 0, deEsser: 0, listen: 0, multiband: 0, compressor: 0, sidechain: 0, saturation: 0, bass: 0, space: 0, limiter: 0 };
+  const mixTarget = { eq: 0, toneEq: 0, deEsser: 0, listen: 0, multiband: 0, compressor: 0, sidechain: 0, saturation: 0, bass: 0, space: 0, limiter: 0 };
 
-  const meters = { deEsserGainReductionDb: 0, compressorGainReductionDb: 0, limiterGainReductionDb: 0, nonFiniteInputs: 0, resets: 0 };
+  const meters = { deEsserGainReductionDb: 0, multibandLowGainReductionDb: 0, multibandMidGainReductionDb: 0, multibandHighGainReductionDb: 0, compressorGainReductionDb: 0, limiterGainReductionDb: 0, nonFiniteInputs: 0, resets: 0 };
   let clock = 0; // samples processed so far: EQ ramp steps fall on the same samples for any block size
 
   function applyParams(next, immediate) {
@@ -269,12 +272,14 @@ export function createChain(initialParams, sampleRate, channelCount) {
     const deEsserIdle = mix.deEsser === 0 && mix.listen === 0;
     if (deEsserIdle) resetDeEsser();
     deEsser.set(params.deEsser, immediate || deEsserIdle);
+    if (mix.multiband === 0) multiband.reset();
+    multiband.set(params.multiband, immediate || mix.multiband === 0);
     // After full bypass the saturation starts with nothing added, at its new settings.
     if (mix.saturation === 0) saturation.restart();
     saturation.set(params.saturation, immediate || mix.saturation === 0);
     if (mix.bass === 0) bass.reset();
     bass.set(params.bass, immediate || mix.bass === 0);
-    for (const name of ['eq', 'toneEq', 'deEsser', 'compressor', 'saturation', 'bass', 'space', 'limiter']) {
+    for (const name of ['eq', 'toneEq', 'deEsser', 'multiband', 'compressor', 'saturation', 'bass', 'space', 'limiter']) {
       mixTarget[name] = params[name].enabled ? 1 : 0;
       if (immediate) mix[name] = mixTarget[name];
     }
@@ -292,6 +297,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
     tone = toneStates();
     clearSpace(sp);
     resetDeEsser();
+    multiband.reset();
     saturation.reset();
     bass.reset();
     comp.gainDb = comp.slowDb = comp.reductionDb = 0;
@@ -331,6 +337,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
 
   // Processes `frames` samples from inputs[c] into outputs[c] (Float32Array or Float64Array).
   function process(inputs, outputs, frames) {
+    multibandPeaks.fill(0);
     let deEsserPeak = 0, compressorPeak = 0, limiterPeak = 0;
     for (let n = 0; n < frames; n++, clock++) {
       // ---- input guard ----
@@ -387,6 +394,15 @@ export function createChain(initialParams, sampleRate, channelCount) {
           if (channelCount === 2) r += (deEsser.out[1] - r) * mix.deEsser;
           if (-deEsser.gainDb > deEsserPeak) deEsserPeak = -deEsser.gainDb;
         }
+      }
+
+      // ---- multiband compressor (skipped while off, so bypass is exact) ----
+      moveMix('multiband');
+      if (mix.multiband > 0) {
+        multiband.process(l, r);
+        l += (multiband.out[0] - l) * mix.multiband;
+        if (channelCount === 2) r += (multiband.out[1] - r) * mix.multiband;
+        for (let b = 0; b < 3; b++) if (-multiband.reductionDb(b) > multibandPeaks[b]) multibandPeaks[b] = -multiband.reductionDb(b);
       }
 
       // ---- compressor (feed-forward, stereo-linked detector) ----
@@ -581,6 +597,9 @@ export function createChain(initialParams, sampleRate, channelCount) {
       if (channelCount === 2) outputs[1][n] = outR;
     }
     meters.deEsserGainReductionDb = deEsserPeak;
+    meters.multibandLowGainReductionDb = multibandPeaks[0];
+    meters.multibandMidGainReductionDb = multibandPeaks[1];
+    meters.multibandHighGainReductionDb = multibandPeaks[2];
     meters.compressorGainReductionDb = compressorPeak;
     meters.limiterGainReductionDb = limiterPeak;
     // Guard: a state that is no longer finite (it should never happen) resets the chain.
@@ -594,7 +613,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
       if (Math.abs(sp.lowpass[i]) < TINY) sp.lowpass[i] = 0;
     }
     for (const dynamic of dynamics) if (dynamic.active && !dynamic.settle()) healthy = false;
-    if (!saturation.settle() || !bass.settle()) healthy = false;
+    if (!multiband.settle() || !saturation.settle() || !bass.settle()) healthy = false;
     for (const bands of [...eqBands, ...tone]) for (const band of bands) {
       if (!Number.isFinite(band.z1) || !Number.isFinite(band.z2)) healthy = false;
       if (Math.abs(band.z1) < TINY) band.z1 = 0;
@@ -641,6 +660,7 @@ export function renderChain(params, inputs, sampleRate, { blockSize = 128, onPro
   const outputs = inputs.map(() => new Float32Array(length));
   const inBlock = inputs.map(() => new Float32Array(blockSize));
   const outBlock = inputs.map(() => new Float32Array(blockSize));
+  const maxMultiband = { low: 0, mid: 0, high: 0 };
   let maxDeEsser = 0, maxCompressor = 0, maxLimiter = 0;
   const total = length + chain.latency;
   for (let start = 0; start < total; start += blockSize) {
@@ -652,6 +672,9 @@ export function renderChain(params, inputs, sampleRate, { blockSize = 128, onPro
     chain.process(inBlock, outBlock, count);
     if (onProgress && (start / blockSize) % 64 === 0) onProgress(Math.min(1, start / total));
     maxDeEsser = Math.max(maxDeEsser, chain.meters.deEsserGainReductionDb);
+    maxMultiband.low = Math.max(maxMultiband.low, chain.meters.multibandLowGainReductionDb);
+    maxMultiband.mid = Math.max(maxMultiband.mid, chain.meters.multibandMidGainReductionDb);
+    maxMultiband.high = Math.max(maxMultiband.high, chain.meters.multibandHighGainReductionDb);
     maxCompressor = Math.max(maxCompressor, chain.meters.compressorGainReductionDb);
     maxLimiter = Math.max(maxLimiter, chain.meters.limiterGainReductionDb);
     for (let i = 0; i < count; i++) {
@@ -663,6 +686,6 @@ export function renderChain(params, inputs, sampleRate, { blockSize = 128, onPro
     channels: outputs,
     latency: chain.latency,
     warnings: chain.warnings,
-    meters: { maxDeEsserGainReductionDb: maxDeEsser, maxCompressorGainReductionDb: maxCompressor, maxLimiterGainReductionDb: maxLimiter, nonFiniteInputs: chain.meters.nonFiniteInputs, resets: chain.meters.resets },
+    meters: { maxDeEsserGainReductionDb: maxDeEsser, maxMultibandGainReductionDb: maxMultiband, maxCompressorGainReductionDb: maxCompressor, maxLimiterGainReductionDb: maxLimiter, nonFiniteInputs: chain.meters.nonFiniteInputs, resets: chain.meters.resets },
   };
 }

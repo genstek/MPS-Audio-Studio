@@ -195,7 +195,7 @@
   main:not([data-layout='classic']) .part.stage { grid-area: stage; }
   main:not([data-layout='classic']) .part.bank { grid-area: bank; }
   main:not([data-layout='classic']) [data-planned-panel='Routing matrix'] { grid-area: routing; }
-  main:not([data-layout='classic']) .mixer .strips { grid-template-columns: repeat(8, minmax(9rem, 1fr)); }
+  main:not([data-layout='classic']) .mixer .strips { grid-template-columns: repeat(9, minmax(9rem, 1fr)); }
   main:not([data-layout='classic']) .mixer .strip-visual { max-height: 5.5rem; }
   main:not([data-layout='classic']) .kit-strip, main:not([data-layout='classic']) .kit-planned { min-height: 20rem; }
   main[data-layout='a'] { --strip-w: 4.1rem; grid-template-areas: "head" "xport" "tracks" "stage" "bank" "master" "inspector" "rail" "mixer" "foot"; }

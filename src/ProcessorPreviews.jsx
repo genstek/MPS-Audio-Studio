@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { bassResponse } from './dsp/bass.js';
 import { BOUNDS } from './dsp/chain-params.js';
+import { MULTIBAND_BANDS, multibandGainDb, multibandResponse } from './dsp/multiband.js';
 import { asymmetryOf, saturationCurve } from './dsp/saturation.js';
 import { toneResponse } from './dsp/tone-eq.js';
 import { compressorOutputDb, deEsserGainDb, limiterOutputDb } from './previews.js';
@@ -157,6 +158,24 @@ export function SaturationThumbnail({ saturation, large = false }) {
   return (
     <svg className={`saturation-thumbnail${saturation.enabled ? '' : ' is-bypassed'}`} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" preserveAspectRatio="none">
       <line className="preview-unity" x1={0} x2={width} y1={y(-1)} y2={y(1)} />
+      <path className="preview-line" d={path} />
+    </svg>
+  );
+}
+
+// Multiband: how far a steady sound at 0 dBFS in every band is turned down, 20 Hz to 20 kHz, +12 to −24 dB.
+export function MultibandThumbnail({ multiband, sampleRate = 48000, large = false }) {
+  const gains = MULTIBAND_BANDS.map(name => multibandGainDb(0, multiband[name]) + multiband[name].gainDb);
+  const [low, mid, high, lowLog, highLog] = useEased([...gains, Math.log(multiband.lowHz), Math.log(Math.min(multiband.highHz, 0.45 * (sampleRate || 48000)))]); // as the chain runs it
+  const width = large ? 320 : W, height = large ? 220 : H;
+  const x = hz => (Math.log(hz / 20) / Math.log(1000)) * width;
+  const y = db => 4 + ((12 - Math.max(-24, Math.min(12, db))) / 36) * (height - 8);
+  const crossovers = { lowHz: Math.exp(lowLog), highHz: Math.exp(highLog) };
+  const path = Array.from({ length: 97 }, (_, i) => { const hz = 20 * 1000 ** (i / 96); return `${i ? 'L' : 'M'}${x(hz).toFixed(1)},${y(multiband.enabled ? multibandResponse(crossovers, [low, mid, high], hz, sampleRate) : 0).toFixed(1)}`; }).join('');
+  return (
+    <svg className={`multiband-thumbnail${multiband.enabled ? '' : ' is-bypassed'}`} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" preserveAspectRatio="none">
+      <line className="preview-unity" x1={0} x2={width} y1={y(0)} y2={y(0)} />
+      {[crossovers.lowHz, crossovers.highHz].map((hz, i) => <line key={i} className="preview-unity" x1={x(hz)} x2={x(hz)} y1={0} y2={height} />)}
       <path className="preview-line" d={path} />
     </svg>
   );

@@ -9,7 +9,7 @@ import { COMPRESSOR_V3, ChainParamsError, validateChain } from './dsp/chain-para
 export const MODULE_PRESET_SCHEMA = 'mps-module-preset';
 export const MODULE_PRESET_VERSION = 1;
 export const MODULE_PRESET_LIMIT = 1024 * 1024;
-export const MODULES = { eq: 'EQ', toneEq: 'Tone', deEsser: 'De-esser', compressor: 'Dynamics', saturation: 'Saturation', bass: 'Bass', space: 'Space', limiter: 'Limiter' };
+export const MODULES = { eq: 'EQ', toneEq: 'Tone', deEsser: 'De-esser', multiband: 'Multiband', compressor: 'Dynamics', saturation: 'Saturation', bass: 'Bass', space: 'Space', limiter: 'Limiter' };
 
 export class ModulePresetError extends Error {}
 
