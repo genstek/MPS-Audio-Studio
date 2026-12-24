@@ -7,7 +7,7 @@ Internal float32 or float64 DSP; avoid unnecessary resampling. Device sample rat
 10-band graphic EQ plus parametric bands with bell, low/high shelf, high/low pass. Frequency 20 Hz to min(20k, 0.45*sampleRate); gain ±18 dB; Q 0.2–12 (validate filter stability); smoothed parameter changes to prevent zipper noise. UI curve must reflect actual transfer function, not a Gaussian approximation.
 
 ## Compressor
-Threshold -60..0 dBFS, ratio 1:1..20:1, attack 0.1..200 ms, release 10..2000 ms, knee 0..24 dB, makeup -12..+24 dB, optional stereo link. Accurate gain reduction metering; characterize detector (peak/RMS), time constants and latency.
+Threshold -60..0 dBFS, ratio 1:1..20:1, attack 0.1..200 ms, release 10..2000 ms, knee 0..24 dB, makeup -12..+24 dB, optional stereo link. Accurate gain reduction metering; characterize detector (peak/RMS), time constants and latency. Modes Transparent, Opto, FET and Bus, and a detector high-pass 0–500 Hz: [COMPRESSOR_MODES.md](audio-engineering/COMPRESSOR_MODES.md).
 
 ## Stereo width
 M=(L+R)/2, S=(L-R)/2. Width adjusts S with bounded gain; low frequencies remain near mono by configurable crossover. Check phase/correlation and mono fold-down. Width must not silently change perceived loudness; offer compensation.

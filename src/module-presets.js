@@ -1,4 +1,4 @@
-import { ChainParamsError, validateChain } from './dsp/chain-params.js';
+import { COMPRESSOR_V3, ChainParamsError, validateChain } from './dsp/chain-params.js';
 
 // Section presets (LAS-69): one processor's settings in a file (schema mps-module-preset v1), saved
 // and loaded from that processor's editor. Loading changes only that module, as one undo step; the
@@ -36,8 +36,10 @@ export function applyModulePreset(text, params, module) {
   if (!Number.isInteger(parsed.version) || parsed.version < 1) throw new ModulePresetError('The preset has no valid version.');
   if (parsed.version > MODULE_PRESET_VERSION) throw new ModulePresetError(`This preset was saved by a newer studio (${MODULE_PRESET_SCHEMA} v${parsed.version}).`);
   if (parsed.module !== module) throw new ModulePresetError(`This preset is for ${MODULES[parsed.module] ?? 'another module'}; load it in the ${MODULES[parsed.module] ?? 'matching'} editor.`);
+  // Dynamics presets saved before the compressor had modes mean the compressor of that time.
+  const settings = module === 'compressor' ? { ...COMPRESSOR_V3, ...parsed.settings } : parsed.settings;
   try {
-    return validateChain({ ...params, [module]: parsed.settings });
+    return validateChain({ ...params, [module]: settings });
   } catch (failure) {
     if (failure instanceof ChainParamsError) throw new ModulePresetError(`The preset's settings are invalid: ${failure.message}`);
     throw failure;

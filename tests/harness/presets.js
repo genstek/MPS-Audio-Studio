@@ -1,5 +1,5 @@
 // Processing presets for the LAS-29 regression set: bypass, the shipped defaults and a full master.
-import { SPACE_PRESETS, defaultChain, editBand, setEqMode, validateChain } from '../../src/dsp/chain-params.js';
+import { COMPRESSOR_V3, SPACE_PRESETS, defaultChain, editBand, setEqMode, validateChain } from '../../src/dsp/chain-params.js';
 
 function master() {
   let params = defaultChain();
@@ -9,7 +9,7 @@ function master() {
   params = editBand(params, 'left', 0, { enabled: true, type: 'high-pass', frequency: 25, gain: 0, q: 0.707 });
   return validateChain({
     ...params,
-    compressor: { enabled: true, threshold: -18, ratio: 2.5, attack: 15, release: 150, knee: 6, makeup: 2, detector: 'rms' },
+    compressor: { enabled: true, threshold: -18, ratio: 2.5, attack: 15, release: 150, knee: 6, makeup: 2, detector: 'rms', ...COMPRESSOR_V3 },
     limiter: { enabled: true, ceiling: -1, inputGain: 4, release: 80 },
   });
 }
@@ -32,4 +32,13 @@ function space() {
   return validateChain({ ...params, space: { enabled: true, ...SPACE_PRESETS.Hall } });
 }
 
-export const PRESETS = { bypass: bypass(), default: defaultChain(), master: master(), independent: independent(), space: space() };
+// #56: the compressor modes with the detector high-pass on, working hard enough to show in the numbers.
+function compressorMode(mode) {
+  const params = defaultChain();
+  return validateChain({ ...params, compressor: { ...params.compressor, enabled: true, threshold: -26, ratio: 4, attack: 5, release: 120, makeup: 3, mode, sidechainHpHz: 120 } });
+}
+
+export const PRESETS = {
+  bypass: bypass(), default: defaultChain(), master: master(), independent: independent(), space: space(),
+  opto: compressorMode('opto'), fet: compressorMode('fet'), bus: compressorMode('bus'),
+};

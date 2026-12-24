@@ -209,7 +209,7 @@ test('LAS-28: settings files and snapshots round-trip; an invalid file changes n
   const download = page.waitForEvent('download');
   await settings.getByRole('link', { name: 'Download settings (.json)' }).click();
   const saved = JSON.parse(readFileSync(await (await download).path(), 'utf8'));
-  expect(saved).toMatchObject({ schema: 'mps-chain', version: 2, compressor: { enabled: true, threshold: -24 }, space: { enabled: false } });
+  expect(saved).toMatchObject({ schema: 'mps-chain', version: 3, compressor: { enabled: true, threshold: -24 }, space: { enabled: false } });
 
   const invalid = { ...saved, compressor: { ...saved.compressor, ratio: 99 } };
   await settings.getByLabel('Load settings file').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(invalid)) });
@@ -255,4 +255,57 @@ test('LAS-28: the live spectrum measures the audio being played', async ({ page 
   // One analyser bin is 44100 / 4096 ≈ 10.8 Hz wide.
   await expect.poll(() => analyserPeakHz(page)).toBeGreaterThan(2489);
   expect(await analyserPeakHz(page)).toBeLessThan(2511);
+});
+
+test('#56: the compressor mode and detector high-pass work from the keyboard, reach the engine and the WAV, and undo step by step', async ({ page }, testInfo) => {
+  await installChainProbe(page);
+  await page.goto('/');
+  const ui = studio(page);
+  const source = testInfo.outputPath('bass.wav');
+  writeFileSync(source, makeWav({ seconds: 3, channels: 2, sampleRate: 48000, frequency: 50, dbfs: -6 }));
+  await ui.upload.setInputFiles(source);
+  await expect(ui.status).toHaveText('Ready');
+  const editor = page.getByRole('dialog', { name: 'Dynamics', exact: true });
+  const open = async () => { await ui.mixer.getByRole('button', { name: 'Edit dynamics' }).focus(); await page.keyboard.press('Enter'); await expect(editor).toBeVisible(); };
+  // The editor window lies over Export WAV, so it is closed for an export.
+  const exported = async name => {
+    await editor.getByRole('button', { name: 'Close Dynamics' }).click();
+    const wav = decodeWav(arrayBuffer(readFileSync(await exportAndSave(page, ui, testInfo, name))));
+    await page.keyboard.press('Escape');
+    await expect(ui.exportDialog).toBeHidden();
+    await open();
+    return wav;
+  };
+  await open();
+  await editor.getByLabel('Compressor on', { exact: true }).check();
+  await typeValue(editor.getByRole('spinbutton', { name: 'Threshold (dB)' }), -30);
+  await typeValue(editor.getByRole('spinbutton', { name: 'Ratio (: 1)' }), 4);
+  const ducked = await exported('ducked.wav');
+
+  const mode = editor.getByRole('combobox', { name: 'Mode' });
+  await expect(mode).toHaveValue('transparent');
+  await mode.focus();
+  await page.keyboard.press('ArrowDown'); // Opto
+  await expect(mode).toHaveValue('opto');
+  await expect(editor.getByText('Half of the reduction follows Attack and Release.')).toBeVisible();
+  await mode.selectOption('Bus');
+  const cutoff = editor.getByRole('slider', { name: 'Detector high-pass' });
+  await cutoff.focus();
+  await page.keyboard.press('End');
+  await expect(editor.getByText('The detector hears the signal above 500 Hz; the sound itself is not filtered.')).toBeVisible();
+  await expect.poll(async () => (await lastChainParams(page)).compressor).toMatchObject({ mode: 'bus', sidechainHpHz: 500 });
+
+  // The 50 Hz tone no longer triggers the compressor: the export is louder by what it was reduced.
+  const free = await exported('free.wav');
+  const level = wav => 20 * Math.log10(rms(wav.samples[0], 48000, 96000));
+  expect(level(free) - level(ducked)).toBeGreaterThan(12);
+  expect(level(free)).toBeCloseTo(-9.01, 1);
+
+  const undo = editor.getByRole('button', { name: 'Undo', exact: true });
+  await undo.click();
+  await expect(cutoff).toHaveValue('0');
+  await expect(mode).toHaveValue('bus');
+  await undo.click();
+  await expect(mode).toHaveValue('opto');
+  await expect.poll(async () => (await lastChainParams(page)).compressor).toMatchObject({ mode: 'opto', sidechainHpHz: 0 });
 });

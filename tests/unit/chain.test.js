@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  BANDS_PER_CHANNEL, BAND_TYPES, ChainParamsError, defaultChain, editBand, parseChain, resolveForSampleRate, serializeChain, setEqMode, validateChain,
+  BANDS_PER_CHANNEL, BAND_TYPES, CHAIN_VERSION, ChainParamsError, defaultChain, editBand, parseChain, resolveForSampleRate, serializeChain, setEqMode, validateChain,
 } from '../../src/dsp/chain-params.js';
 import { createChain, renderChain } from '../../src/dsp/chain.js';
 import { designBand, isStable } from '../../src/dsp/eq-design.js';
@@ -36,7 +36,7 @@ describe('LAS-27 chain settings schema', () => {
     const text = serializeChain(params);
     expect(parseChain(text)).toEqual(params);
     expect(serializeChain(parseChain(text))).toBe(text); // stable text
-    expect(JSON.parse(text)).toMatchObject({ schema: 'mps-chain', version: 2, order: ['eq', 'compressor', 'space', 'limiter'], space: { enabled: false } });
+    expect(JSON.parse(text)).toMatchObject({ schema: 'mps-chain', version: 3, order: ['eq', 'compressor', 'space', 'limiter'], space: { enabled: false } });
   });
 
   test('every band keeps its own frequency, gain, Q and type in the serialised text', () => {
@@ -57,7 +57,7 @@ describe('LAS-27 chain settings schema', () => {
   test.each([
     ['not JSON', '{', 'not valid JSON'],
     ['another file type', broken(p => { p.schema = 'other'; }), 'not MPS chain settings'],
-    ['a newer version', broken(p => { p.version = 3; }), 'newer version'],
+    ['a newer version', broken(p => { p.version = CHAIN_VERSION + 1; }), 'newer version'],
     ['an unknown old version', broken(p => { p.version = 0; }), 'cannot be upgraded'],
     ['another processing order', broken(p => { p.order = ['compressor', 'eq', 'limiter']; }), 'processing order'],
     ['23 bands', broken(p => { p.eq.left.pop(); }), 'exactly 24 bands'],

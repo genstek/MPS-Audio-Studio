@@ -3,11 +3,16 @@
 // so its tail is held under the same true-peak ceiling. Every value has declared bounds;
 // parseChain() refuses anything outside them instead of guessing. Version 1 settings (files,
 // presets, stem sessions) are upgraded with Space switched off, so they sound exactly as before.
+// Version 3 adds the compressor's mode and detector high-pass; earlier settings get the compressor they had.
 export const CHAIN_SCHEMA = 'mps-chain';
-export const CHAIN_VERSION = 2;
+export const CHAIN_VERSION = 3;
 export const CHAIN_ORDER = ['eq', 'compressor', 'space', 'limiter'];
 const CHAIN_ORDER_V1 = ['eq', 'compressor', 'limiter'];
 export const BANDS_PER_CHANNEL = 24;
+// What each mode does is described and measured in docs/audio-engineering/COMPRESSOR_MODES.md.
+export const COMPRESSOR_MODES = ['transparent', 'opto', 'fet', 'bus'];
+// The compressor settings added in version 3, as every compressor worked before.
+export const COMPRESSOR_V3 = { mode: 'transparent', sidechainHpHz: 0 };
 export const BAND_TYPES = ['bell', 'low-shelf', 'high-shelf', 'high-pass', 'low-pass'];
 
 export const BOUNDS = {
@@ -20,6 +25,7 @@ export const BOUNDS = {
   release: [10, 2000], // ms
   knee: [0, 24], // dB
   makeup: [-12, 24], // dB
+  sidechainHpHz: [0, 500], // Hz, high-pass in front of the compressor's detector; 0 is off
   ceiling: [-6, -0.1], // dBTP
   inputGain: [0, 24], // dB
   limiterRelease: [10, 1000], // ms
@@ -47,6 +53,8 @@ const MIGRATIONS = {
     }
     return { ...params, version: 2, order: [...CHAIN_ORDER], space: defaultSpace() };
   },
+  // v2 → v3 (#56): the compressor's mode and detector high-pass, both as before.
+  2: params => ({ ...params, version: 3, compressor: { ...object(params.compressor, 'Compressor'), ...COMPRESSOR_V3 } }),
 };
 
 export class ChainParamsError extends Error {}
@@ -68,7 +76,7 @@ export function defaultChain() {
     version: CHAIN_VERSION,
     order: [...CHAIN_ORDER],
     eq: { enabled: true, mode: 'link', left: defaultBands(), right: defaultBands() },
-    compressor: { enabled: false, threshold: -18, ratio: 2, attack: 10, release: 150, knee: 6, makeup: 0, detector: 'peak' },
+    compressor: { enabled: false, threshold: -18, ratio: 2, attack: 10, release: 150, knee: 6, makeup: 0, detector: 'peak', ...COMPRESSOR_V3 },
     space: defaultSpace(),
     limiter: { enabled: true, ceiling: -1, inputGain: 0, release: 100 },
   };
@@ -147,6 +155,8 @@ export function validateChain(input) {
       knee: number(compressor.knee, BOUNDS.knee, 'Compressor knee'),
       makeup: number(compressor.makeup, BOUNDS.makeup, 'Compressor makeup'),
       detector: oneOf(compressor.detector, ['peak', 'rms'], 'Compressor detector'),
+      mode: oneOf(compressor.mode, COMPRESSOR_MODES, 'Compressor mode'),
+      sidechainHpHz: number(compressor.sidechainHpHz, BOUNDS.sidechainHpHz, 'Compressor detector high-pass'),
     },
     space: {
       enabled: boolean(space.enabled, 'Space enabled'),

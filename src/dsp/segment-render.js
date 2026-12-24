@@ -1,4 +1,4 @@
-import { renderChain, spaceTailSeconds } from './chain.js';
+import { SLOW_ATTACK_SECONDS, SLOW_RELEASE, renderChain, spaceTailSeconds } from './chain.js';
 
 // Renders one section of a track with the mastering chain as it sounds inside the whole-track
 // render (LAS-31), without rendering the whole track. The chain's level detectors carry memory,
@@ -12,7 +12,9 @@ export const MIN_PRE_ROLL_SECONDS = 3;
 export const POST_ROLL_SECONDS = 0.01;
 
 export function preRollSeconds(params) {
-  const slowest = Math.max(params.compressor.attack, params.compressor.release, params.limiter.release) / 1000;
+  const { attack, release, mode } = params.compressor;
+  const staged = mode === 'opto' || mode === 'bus'; // with a slow stage behind Attack and Release
+  const slowest = Math.max(attack / 1000, (staged ? SLOW_RELEASE : 1) * (release / 1000), staged ? SLOW_ATTACK_SECONDS : 0, params.limiter.release / 1000);
   return Math.max(MIN_PRE_ROLL_SECONDS, 5 * slowest + spaceTailSeconds(params));
 }
 

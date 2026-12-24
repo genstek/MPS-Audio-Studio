@@ -27,7 +27,7 @@ export const GUARDS = Object.freeze({
   ceilingDbtp: -1,
 });
 const OCTAVE_Q = Math.SQRT2; // a bell about one octave wide, like the measured bands
-const COMPRESSOR = { attack: 30, release: 300, knee: 6, makeup: 0, detector: 'rms' }; // slow: macro dynamics
+const COMPRESSOR = { attack: 30, release: 300, knee: 6, makeup: 0, detector: 'rms', mode: 'transparent', sidechainHpHz: 0 }; // slow: macro dynamics
 
 const round1 = value => Math.round(value * 10) / 10 || 0; // never −0
 // Typographic minus before digits in the texts shown to the user.

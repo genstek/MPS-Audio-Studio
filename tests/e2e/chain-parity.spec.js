@@ -17,6 +17,9 @@ async function renderBothWays(page, { channels, sampleRate, seconds, settings })
       chainParams = params.editBand(chainParams, 'left', 0, { enabled: true, type: 'high-pass', frequency: 30, gain: 0, q: 0.707 });
       chainParams = params.validateChain({ ...chainParams, compressor: { ...chainParams.compressor, enabled: true, threshold: -24, ratio: 3, makeup: 4, detector: 'rms' }, limiter: { ...chainParams.limiter, ceiling: -1, inputGain: 6 } });
     }
+    if (params.COMPRESSOR_MODES.includes(settings)) {
+      chainParams = params.validateChain({ ...chainParams, compressor: { ...chainParams.compressor, enabled: true, threshold: -30, ratio: 4, attack: 5, release: 80, mode: settings, sidechainHpHz: 150 } });
+    }
     const frames = Math.round(seconds * sampleRate);
     const input = [Float32Array.from(noise({ seconds, rate: sampleRate, amplitude: 0.6, seed: 5 })), Float32Array.from(sine({ frequency: 220, dbfs: -6, seconds, rate: sampleRate }))].slice(0, channels);
     const offline = renderChain(chainParams, input, sampleRate);
@@ -39,7 +42,7 @@ async function renderBothWays(page, { channels, sampleRate, seconds, settings })
         peak = Math.max(peak, Math.abs(offline.channels[c][n]));
       }
     }
-    return { latency: chain.latency, offlineLatency: offline.latency, largest, peak, renderMs, warnings: chain.warnings, limited: offline.meters.maxLimiterGainReductionDb };
+    return { latency: chain.latency, offlineLatency: offline.latency, largest, peak, renderMs, warnings: chain.warnings, limited: offline.meters.maxLimiterGainReductionDb, compressed: offline.meters.maxCompressorGainReductionDb };
   }, { channels, sampleRate, seconds, settings });
 }
 
@@ -51,6 +54,16 @@ for (const [channels, sampleRate] of [[2, 48000], [2, 44100], [1, 96000]]) {
     expect(result.latency).toBe(result.offlineLatency);
     expect(result.peak).toBeGreaterThan(0.1); // real audio came out
     expect(result.limited).toBeGreaterThan(0); // the limiter was working
+    expect(result.largest).toBeLessThanOrEqual(1e-6);
+  });
+}
+
+// #56: every compressor mode with the detector high-pass, at the three rates.
+for (const [mode, channels, sampleRate] of [['transparent', 2, 48000], ['opto', 2, 44100], ['fet', 1, 96000], ['bus', 2, 48000], ['bus', 2, 96000]]) {
+  test(`#56: the ${mode} compressor with its detector high-pass sounds the same live and offline (${channels} ch, ${sampleRate} Hz)`, async ({ page }) => {
+    await page.goto('/');
+    const result = await renderBothWays(page, { channels, sampleRate, seconds: 2, settings: mode });
+    expect(result.compressed).toBeGreaterThan(3); // it was working
     expect(result.largest).toBeLessThanOrEqual(1e-6);
   });
 }

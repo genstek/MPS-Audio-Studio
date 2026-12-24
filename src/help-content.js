@@ -69,6 +69,7 @@ const entries = [
   ['eq.q', 'Q', 'Width of the band: higher Q is narrower.', 'Q from 0.2 (very wide) to 12 (very narrow).'],
   // Dynamics
   ['dynamics.on', 'Compressor on', 'Switches the compressor on or off (bypass).', 'Bypass crossfades over 20 ms; the detector keeps running so it starts settled.'],
+  ['dynamics.mode', 'Mode', 'How the gain reduction moves: Transparent, Opto, FET or Bus.', 'All modes reach the same reduction on a steady centred sound; they differ in attack, release and stereo linking. The names describe behaviour, not models of hardware.'],
   ['dynamics.detector', 'Detector', 'Peak follows every peak; RMS (10 ms) follows the average level.', 'RMS is smoother for program material; Peak reacts to short transients.'],
   ['dynamics.threshold', 'Threshold', 'Level (dBFS) above which the compressor reduces gain.', 'Lower thresholds compress more of the signal. The transfer curve marks it.'],
   ['dynamics.ratio', 'Ratio', 'How strongly levels above the threshold are reduced (e.g. 4:1).', 'At 4:1, 4 dB over the threshold comes out 1 dB over. 1:1 is no compression.'],
@@ -76,6 +77,7 @@ const entries = [
   ['dynamics.release', 'Release', 'How fast gain reduction recovers (ms).', 'Short releases can pump; long releases sound smoother.'],
   ['dynamics.knee', 'Knee', 'Width of the soft transition around the threshold (dB).', '0 dB is a hard knee; wider knees start compressing gently.'],
   ['dynamics.makeup', 'Makeup gain', 'Gain added after compression (dB).', 'Use it to bring the level back up; the limiter still holds the ceiling.'],
+  ['dynamics.sidechain', 'Detector high-pass', 'Keeps low frequencies from triggering the compressor (Hz); 0 is off.', 'Only the detector is filtered (12 dB per octave), never the sound. Raise it when the kick or bass makes the whole mix duck.'],
   // Limiter
   ['limiter.on', 'Limiter on', 'Switches the true-peak limiter on or off.', 'With the limiter off, peaks above 0 dBFS can clip in the export.'],
   ['limiter.ceiling', 'Limiter ceiling', 'Limits peaks above the chosen ceiling (dBTP). Excessive limiting can reduce dynamics.', 'The limiter keeps true peaks (between samples, 8× detection) at or below the ceiling. −1.0 dBTP suits most streaming services; a lower ceiling adds headroom. It looks ahead 1.5 ms, so the output is slightly delayed and the original is delayed by the same amount for comparison.'],

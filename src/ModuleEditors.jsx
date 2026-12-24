@@ -1,5 +1,5 @@
 import React from 'react';
-import { BOUNDS, SPACE_PRESETS } from './dsp/chain-params.js';
+import { BOUNDS, COMPRESSOR_MODES, SPACE_PRESETS } from './dsp/chain-params.js';
 import { DynamicsThumbnail, LimiterThumbnail, SpaceThumbnail } from './ProcessorPreviews.jsx';
 import { HelpTip } from './HelpTip.jsx';
 import { ParamField } from './ParamField.jsx';
@@ -15,7 +15,15 @@ const COMPRESSOR_FIELDS = [
   ['release', 'Release', 'ms', 1, 'dynamics.release'],
   ['knee', 'Knee', 'dB', 0.5, 'dynamics.knee'],
   ['makeup', 'Makeup gain', 'dB', 0.5, 'dynamics.makeup'],
+  ['sidechainHpHz', 'Detector high-pass', 'Hz', 1, 'dynamics.sidechain'],
 ];
+// What each mode changes, in one line under the controls.
+const COMPRESSOR_MODE_NOTES = {
+  transparent: ['Transparent', 'Feed-forward, follows the louder channel. Attack and release are the times to reach 63 % of a level change.'],
+  opto: ['Opto', 'Half of the reduction follows Attack and Release. The other half builds up over 0.3 s and recovers five times slower than Release, so short peaks are let go quickly and long ones gently.'],
+  fet: ['FET', 'Attack gets faster the further the level is over: twice as fast with 6 dB still to go, three times with 12 dB. Release is as set.'],
+  bus: ['Bus', 'Follows the average power of left and right, so a sound on one side moves the mix less. After long compression the last half recovers five times slower than Release.'],
+};
 const LIMITER_FIELDS = [
   ['ceiling', 'Ceiling', 'dBTP', 0.1, BOUNDS.ceiling, 'limiter.ceiling'],
   ['inputGain', 'Input gain', 'dB', 0.5, BOUNDS.inputGain, 'limiter.input'],
@@ -32,6 +40,11 @@ export function CompressorEditor({ params, update, engine, active, hardware = fa
     <div className="module-editor">
       <div className="module-row">
         <label className="toggle"><input type="checkbox" checked={settings.enabled} onChange={e => update(setField('compressor', 'enabled', e.target.checked))} />Compressor on</label><HelpTip id="dynamics.on" className="inline" />
+        <label className="select-field">Mode
+          <select value={settings.mode} onChange={e => update(setField('compressor', 'mode', e.target.value))}>
+            {COMPRESSOR_MODES.map(mode => <option key={mode} value={mode}>{COMPRESSOR_MODE_NOTES[mode][0]}</option>)}
+          </select>
+        </label><HelpTip id="dynamics.mode" className="inline" />
         <label className="select-field">Detector
           <select value={settings.detector} onChange={e => update(setField('compressor', 'detector', e.target.value))}>
             <option value="peak">Peak</option>
@@ -48,7 +61,7 @@ export function CompressorEditor({ params, update, engine, active, hardware = fa
       ))}
       </div>
       <LiveMeters engine={engine} which="compressor" active={active} />
-      <p className="fine-print">Feed-forward, stereo-linked (follows the louder channel). Attack and release are the times to reach 63 % of a level change.</p>
+      <p className="fine-print">{COMPRESSOR_MODE_NOTES[settings.mode][1]} Both channels always get the same gain. The mode names describe how the gain moves; they are not models of hardware.{settings.sidechainHpHz > 0 ? ` The detector hears the signal above ${Math.round(settings.sidechainHpHz)} Hz; the sound itself is not filtered.` : ''}</p>
     </div>
   );
 }
