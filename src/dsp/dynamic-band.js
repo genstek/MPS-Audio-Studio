@@ -11,6 +11,8 @@ import { defaultBandDynamic } from './chain-params.js';
 const STATIC = defaultBandDynamic();
 const MIN_LEVEL_SECONDS = 0.0005;
 const TINY = 1e-30;
+const DB_TO_NEPER = Math.LN10 / 20; // Math.exp gives the same bits in every engine version, 10 ** x does not
+
 const SETTLED_DB = 1e-4; // below this the shape or the stereo mode can change without a step
 
 export const isDynamicType = type => type === 'bell' || type === 'low-shelf' || type === 'high-shelf';
@@ -84,7 +86,7 @@ export function createDynamicBand(sampleRate, channelCount) {
     const coefficient = changing ? smoothing : Math.abs(wanted) > Math.abs(lane.gainDb) || wanted * lane.gainDb < 0 ? lane.attack : lane.release;
     lane.gainDb = coefficient * lane.gainDb + (1 - coefficient) * wanted;
     if (Math.abs(lane.gainDb) < (changing ? SETTLED_DB : 1e-9)) lane.gainDb = 0;
-    return lane.gainDb === 0 ? x : x + (10 ** (lane.gainDb / 20) - 1) * lane.band;
+    return lane.gainDb === 0 ? x : x + (Math.exp(lane.gainDb * DB_TO_NEPER) - 1) * lane.band;
   }
 
   const dynamic = {

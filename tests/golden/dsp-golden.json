@@ -1,5 +1,5 @@
 {
- "goldenVersion": 6,
+ "goldenVersion": 7,
  "fixtureSetVersion": "mps-fixtures-1",
  "chainSchemaVersion": 5,
  "analysisVersion": "mps-analysis-1",
@@ -35,6 +35,11 @@
    "goldenVersion": 6,
    "date": "2026-12-24",
    "reason": "Issue #56: chain schema v5 adds dynamic EQ bands, off by default; new dynamic EQ renders"
+  },
+  {
+   "goldenVersion": 7,
+   "date": "2026-12-24",
+   "reason": "The dynamic band's gain uses exp, which rounds the same in every Node version (#56)"
   }
  ],
  "fixtures": {
@@ -5234,7 +5239,7 @@
    "correlation": 0.9964,
    "clippedSamples": 0,
    "nonFinite": 0,
-   "sha256": "2b0ce847b48767e752d57ff25f106887c210899d030530dab8d09ba22d643eb1"
+   "sha256": "abcea509e8f3d35d5d7b44d72828e6e5ca70d8c3037e8005d8f621cd87620735"
   },
   "programme-hot@96000/bypass": {
    "frames": 384000,
