@@ -136,3 +136,30 @@ test('LAS-255: master-only render matches the full 24-strip render sample for sa
   expect(mix.combined).toEqual(full.combined);
   expect(mix.frames).toBe(1669);
 });
+
+test('LAS-262: stems read one at a time give the same mix and strips as stems held in memory', () => {
+  const at = (name, sampleRate, channels, extra = {}) => ({ ...stem(name, channels, extra), sampleRate, offsetSeconds: extra.offsetSeconds ?? 0 });
+  const held = [
+    at('mono', 44100, [impulse(4410, 300)], { offsetSeconds: 0.01, pan: -0.4, params: heavy() }),
+    at('wide', 48000, [impulse(4800, 200, 0.4), impulse(4800, 210, 0.2)], { gainDb: -3, width: { enabled: true, width: 1.4, crossoverHz: 150 } }),
+    at('muted', 44100, [impulse(8820, 10)], { mute: true }),
+    at('echo', 48000, [impulse(2400, 100)], { delay: { enabled: true }, depth: { enabled: true, amount: 0.5 } }),
+  ];
+  const order = [];
+  const lazy = held.map(({ channels, ...rest }) => ({ ...rest, frames: channels[0].length, channelCount: channels.length, read: () => { order.push(`read ${rest.name}`); return channels; } }));
+  const master = heavy();
+  const full = unifyRates(held), parts = unifyRates(lazy);
+  expect(order).toEqual([]);
+  expect(parts.converted).toEqual(full.converted);
+  const wanted = renderStemMix({ stems: full.stems, master });
+  const strips = [];
+  const mix = renderStemMix({ stems: parts.stems, master, onStrip: (strip, i) => { order.push(`strip ${i}`); strips.push(strip); } });
+  expect(order).toEqual(['read mono', 'strip 0', 'read wide', 'strip 1', 'read echo', 'strip 2']);
+  expect(strips).toEqual(wanted.strips);
+  expect(mix).toEqual({ ...wanted, strips: [] });
+});
+
+test('LAS-262: a file that no longer has its first length is refused', () => {
+  const changed = { ...stem('a', [impulse(100, 10)]), channels: undefined, frames: 200, channelCount: 1, read: () => [impulse(100, 10)] };
+  expect(() => renderStemMix({ stems: [changed], master: bypassChain() })).toThrow('a changed while it was being rendered. Add it again.');
+});

@@ -11,7 +11,7 @@ import { StemAutomationError } from './stem-automation.js';
 import { measureLoudness } from './loudness.js';
 import { truePeak } from './true-peak.js';
 import { createWavWriter, encodeWav } from './wav-encode.js';
-import { decodeWav, readWavHeader, WavDecodeError } from './wav-decode.js';
+import { decodeWav, openWav, readWavHeader, WavDecodeError } from './wav-decode.js';
 import { AlbumError, crc32 } from '../album.js';
 import { cutFrames, placeTracks, renderAlbumTrack } from './album-render.js';
 import { MetadataError } from './wav-metadata.js';
@@ -154,28 +154,34 @@ self.onmessage = async ({ data: { mode, file, params, bitDepth = 24, segment, re
   }
 };
 
-// Stem master (LAS-35): every stem is decoded from its own file, converted to the highest
-// rate among the stems when they differ (LAS-126; reported per stem), rendered through its own chain, gain, pan and offset, summed and rendered through the master chain. Samples beyond
-// full scale are clipped and counted in the report, never normalised.
+// Stem master (LAS-35): every stem is decoded from its own file, converted to the highest rate among the
+// stems when they differ (LAS-126; reported per stem), rendered through its own chain, gain, pan and offset,
+// summed and rendered through the master chain. Samples beyond full scale are clipped and counted in the
+// report, never normalised. Only one stem is in memory at a time (LAS-262): every file is first opened for its
+// length and format, then each audible stem is read, rendered, written to a Blob and let go.
 async function renderStems(list, master, bitDepth, masterOnly, metadata) {
-  const decoded = [];
+  let reached = 0; // reading and converting happen between the rendering steps, so they keep the fraction
+  const progress = (stage, fraction = reached) => { reached = fraction; self.postMessage({ type: 'progress', stage, fraction }); };
+  const opened = [];
   for (const [i, stem] of list.entries()) {
-    self.postMessage({ type: 'progress', stage: `Reading ${stem.name}…`, fraction: 0.05 * (i / list.length) });
-    const audio = decodeWav(await stem.file.arrayBuffer());
-    decoded.push({ ...stem, sampleRate: audio.sampleRate, channels: audio.samples });
+    progress(`Reading ${stem.name}…`, 0.05 * (i / list.length));
+    const { sampleRate, frames, channels: channelCount } = openWav(await stem.file.arrayBuffer());
+    const read = () => { progress(`Reading ${stem.name}…`); return decodeWav(new self.FileReaderSync().readAsArrayBuffer(stem.file)).samples; };
+    opened.push({ ...stem, sampleRate, frames, channelCount, read });
   }
-  const { stems: unified, converted } = unifyRates(decoded, { bitDepth, onProgress: (stage, fraction) => self.postMessage({ type: 'progress', stage, fraction: 0.05 + 0.2 * fraction }) });
-  const mix = renderStemMix({ stems: unified, master, masterOnly, onProgress: (stage, fraction) => self.postMessage({ type: 'progress', stage, fraction: 0.25 + 0.6 * fraction }) });
-  self.postMessage({ type: 'progress', stage: 'Writing the WAV files…', fraction: 0.9 });
+  const { stems: unified, converted } = unifyRates(opened, { bitDepth, onProgress: stage => progress(stage) });
+  const sampleRate = unified[0]?.sampleRate;
+  let channelStability = null;
   const describe = (name, channels, stereo = null) => {
     const information = masterOnly ? metadata : null; // the information describes the mix, not a single stem
-    const { bytes, clippedSamples } = encodeWav(channels, mix.sampleRate, { bitDepth, metadata: information });
+    const { bytes, clippedSamples } = encodeWav(channels, sampleRate, { bitDepth, metadata: information });
+    if (name === 'stem-master.wav') channelStability = scanExport(bytes);
     return {
-      check: verifyExport(bytes, channels, { sampleRate: mix.sampleRate, bitDepth, metadata: information }),
+      check: verifyExport(bytes, channels, { sampleRate, bitDepth, metadata: information }),
       ceiling: masterOnly && master?.limiter?.enabled === true ? master.limiter.ceiling : null,
-      name, bytes, stereo, clippedSamples, frames: mix.frames, duration: mix.frames / mix.sampleRate, sampleRate: mix.sampleRate, channels: channels.length, bitDepth,
+      name, blob: new Blob([bytes], { type: 'audio/wav' }), bytes: bytes.byteLength, stereo, clippedSamples, frames: channels[0].length, duration: channels[0].length / sampleRate, sampleRate, channels: channels.length, bitDepth,
       samplePeakDbfs: db(Math.max(...channels.map(peakOf))), truePeakDbtp: db(Math.max(...channels.map(channel => truePeak(channel)))),
-      integratedLufs: measureLoudness(channels, mix.sampleRate).integratedLufs,
+      integratedLufs: measureLoudness(channels, sampleRate).integratedLufs,
     };
   };
   // Repeated stem names get a strip number so no output overwrites another (LAS-254); the master name is reserved.
@@ -187,8 +193,15 @@ async function renderStems(list, master, bitDepth, masterOnly, metadata) {
     used.add(name.toLowerCase());
     return name;
   };
-  const files = [describe('stem-master.wav', mix.combined), ...mix.strips.map((strip, i) => describe(uniqueName(strip.name.replace(/\.wav$/i, ''), i), strip.channels, strip.stereo))];
-  self.postMessage({ type: 'done', report: { channelStability: scanExport(files[0].bytes), files: files.map(({ bytes, ...rest }) => ({ ...rest, bytes: bytes.byteLength })), silent: mix.silent, converted, echoTailSeconds: mix.tailFrames / mix.sampleRate, latencyCompensatedSamples: mix.latency }, bytes: files.map(f => f.bytes) }, files.map(f => f.bytes));
+  const strips = [];
+  const mix = renderStemMix({
+    stems: unified, master, masterOnly,
+    onStrip: (strip, i) => strips.push(describe(uniqueName(strip.name.replace(/\.wav$/i, ''), i), strip.channels, strip.stereo)),
+    onProgress: (stage, fraction) => progress(stage, 0.05 + 0.8 * fraction),
+  });
+  progress('Writing the WAV files…', 0.9);
+  const files = [describe('stem-master.wav', mix.combined), ...strips];
+  self.postMessage({ type: 'done', report: { channelStability, files: files.map(file => ({ ...file, blob: undefined })), silent: mix.silent, converted, echoTailSeconds: mix.tailFrames / mix.sampleRate, latencyCompensatedSamples: mix.latency }, bytes: files.map(f => f.blob) });
 }
 
 // Album (#56): tracks [{ file, name, edit, metadata }] one after another, so that only one is in memory besides the

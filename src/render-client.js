@@ -6,6 +6,7 @@
 // cancel() stops the work at once (AbortError). Export (LAS-127) also takes targetSampleRate
 // (null = keep the source rate) and resampleOnly (convert only; the chain is not applied), and metadata
 // (#56, title, artist and so on for 'export' and 'stem-mix'). Mode 'album' (#56) takes `album`.
+// The stem modes give Blobs instead of buffers, so that many long files need not stay in memory (LAS-262).
 export function startRender(file, { mode, params, bitDepth, segment, reference, stems, includeTail, targetSampleRate, resampleOnly, metadata, album }, onProgress = () => {}) {
   const worker = new Worker(new URL('./dsp/render.worker.js', import.meta.url), { type: 'module' });
   let settle;
