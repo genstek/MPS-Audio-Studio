@@ -1,5 +1,5 @@
 // Processing presets for the LAS-29 regression set: bypass, the shipped defaults and a full master.
-import { COMPRESSOR_V3, SPACE_PRESETS, defaultChain, editBand, setEqMode, validateChain } from '../../src/dsp/chain-params.js';
+import { COMPRESSOR_V3, SPACE_PRESETS, defaultBandDynamic, defaultChain, editBand, setEqMode, validateChain } from '../../src/dsp/chain-params.js';
 
 function master() {
   let params = defaultChain();
@@ -44,7 +44,15 @@ function deEsser() {
   return validateChain({ ...params, deEsser: { ...params.deEsser, enabled: true, thresholdDb: -40, rangeDb: 9 } });
 }
 
+// #56: three moving bands, one of each kind and each with its own stereo choice.
+function dynamicEq() {
+  const dynamic = changes => ({ ...defaultBandDynamic(), enabled: true, ...changes });
+  let params = editBand(defaultChain(), 'left', 0, { enabled: true, type: 'low-shelf', frequency: 120, gain: 2, dynamic: dynamic({ thresholdDb: -28, rangeDb: -5, stereo: 'ms' }) });
+  params = editBand(params, 'left', 1, { enabled: true, type: 'bell', frequency: 1000, gain: 0, dynamic: dynamic({ thresholdDb: -40, rangeDb: -8, attackMs: 3 }) });
+  return editBand(params, 'left', 2, { enabled: true, type: 'high-shelf', frequency: 6000, gain: -1, dynamic: dynamic({ thresholdDb: -50, rangeDb: 4, stereo: 'lr' }) });
+}
+
 export const PRESETS = {
   bypass: bypass(), default: defaultChain(), master: master(), independent: independent(), space: space(),
-  opto: compressorMode('opto'), fet: compressorMode('fet'), bus: compressorMode('bus'), deEsser: deEsser(),
+  opto: compressorMode('opto'), fet: compressorMode('fet'), bus: compressorMode('bus'), deEsser: deEsser(), dynamicEq: dynamicEq(),
 };

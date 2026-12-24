@@ -1,5 +1,6 @@
-import { resolveForSampleRate, validateChain } from './chain-params.js';
+import { BANDS_PER_CHANNEL, resolveForSampleRate, validateChain } from './chain-params.js';
 import { createDeEsser } from './de-esser.js';
+import { createDynamicBand } from './dynamic-band.js';
 import { designBand, IDENTITY } from './eq-design.js';
 import { HALF, TAPS, interpolationBranches } from './true-peak.js';
 
@@ -163,6 +164,8 @@ export function createChain(initialParams, sampleRate, channelCount) {
 
   // EQ: one band set per processed channel (mono uses the left/linked bands).
   let eqBands = [];
+  // The moving part of each dynamic band (#56), in front of the band's own filter.
+  const dynamics = Array.from({ length: BANDS_PER_CHANNEL }, () => createDynamicBand(sampleRate, channelCount));
   const eqBandsFor = channel => (params.eq.mode === 'link' || channel === 0 ? params.eq.left : params.eq.right);
 
   const deEsser = createDeEsser(sampleRate, channelCount);
@@ -206,6 +209,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
       if (immediate || !eqBands[c]) eqBands[c] = bands.map(band => bandState(band, sampleRate));
       else bands.forEach((band, i) => updateBand(eqBands[c][i], band, sampleRate, rampSamples));
     }
+    dynamics.forEach((dynamic, b) => dynamic.set(eqBands.map((_, c) => eqBandsFor(c)[b]), params.eq.mode === 'link', immediate || mix.eq === 0));
     const { compressor, limiter, space } = params;
     sp.target = { wet: space.mix / 100, damping: (space.damping / 100) * DAMPING_MAX, decay: space.decay, delay: (space.preDelay / 1000) * sampleRate };
     comp.attack = Math.exp(-1 / ((compressor.attack / 1000) * sampleRate));
@@ -261,6 +265,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
 
   function clearAll() {
     eqBands = eqBands.map((_, c) => eqBandsFor(c).map(band => bandState(band, sampleRate)));
+    for (const dynamic of dynamics) dynamic.reset();
     clearSpace(sp);
     deEsser.reset();
     comp.gainDb = comp.slowDb = comp.reductionDb = 0;
@@ -300,11 +305,16 @@ export function createChain(initialParams, sampleRate, channelCount) {
       moveMix('eq');
       if (mix.eq > 0 || mixTarget.eq > 0) {
         let el = l, er = r;
-        for (let c = 0; c < channelCount; c++) {
-          let x = c === 0 ? l : r;
-          const bands = eqBands[c];
-          for (let b = 0; b < bands.length; b++) {
-            const band = bands[b];
+        for (let b = 0; b < BANDS_PER_CHANNEL; b++) {
+          const dynamic = dynamics[b];
+          if (dynamic.active) {
+            dynamic.process(el, er);
+            el = dynamic.out[0];
+            if (channelCount === 2) er = dynamic.out[1];
+          }
+          for (let c = 0; c < channelCount; c++) {
+            let x = c === 0 ? el : er;
+            const band = eqBands[c][b];
             if (band.steps > 0 && clock % COEFFICIENT_INTERVAL === 0) stepBand(band, sampleRate);
             if (!band.enabled && !band.previous) continue;
             const y = band.enabled ? biquad(band.coefficients, band, x) : x;
@@ -316,8 +326,8 @@ export function createChain(initialParams, sampleRate, channelCount) {
             } else {
               x = y;
             }
+            if (c === 0) el = x; else er = x;
           }
-          if (c === 0) el = x; else er = x;
         }
         l = mix.eq === 1 ? el : l + (el - l) * mix.eq;
         r = mix.eq === 1 ? er : r + (er - r) * mix.eq;
@@ -528,6 +538,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
       if (!Number.isFinite(sp.lowpass[i])) healthy = false;
       if (Math.abs(sp.lowpass[i]) < TINY) sp.lowpass[i] = 0;
     }
+    for (const dynamic of dynamics) if (dynamic.active && !dynamic.settle()) healthy = false;
     for (const bands of eqBands) for (const band of bands) {
       if (!Number.isFinite(band.z1) || !Number.isFinite(band.z2)) healthy = false;
       if (Math.abs(band.z1) < TINY) band.z1 = 0;
@@ -555,6 +566,9 @@ export function createChain(initialParams, sampleRate, channelCount) {
     get params() { return params; },
     get warnings() { return warnings; },
     get meters() { return { ...meters }; },
+    // The gain (dB) each EQ band's moving part has now: [left or Mid, right or Side] per band; null while
+    // no band is dynamic.
+    get dynamicGains() { return mix.eq > 0 && dynamics.some(d => d.active) ? dynamics.map(d => [d.gainDb(0), d.gainDb(1)]) : null; },
   };
 }
 

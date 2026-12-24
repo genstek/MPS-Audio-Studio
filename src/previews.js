@@ -32,6 +32,18 @@ export function deEsserGainDb(frequency, { mode, detectHz, detectQ, rangeDb }, s
   return 10 * Math.log10(re * re + im * im);
 }
 
+// Dynamic EQ band (#56): what its moving part adds (dB) at a frequency while it has `gainDb`, from the
+// formulas in src/dsp/dynamic-band.js. The band's own filter is not included.
+export function dynamicBandDb(frequency, { type, frequency: centre, q }, gainDb, sampleRate = 48000) {
+  const k = 10 ** (gainDb / 20) - 1;
+  const axis = hz => Math.tan((Math.PI * Math.min(hz, 0.499 * sampleRate)) / sampleRate);
+  const ratio = axis(frequency) / axis(centre);
+  // 1 + k · H; H is 1/(1 + jx) for the bell and the low shelf, and jx/(1 + jx) for the high shelf.
+  const x = type === 'bell' ? q * (ratio - 1 / ratio) : ratio;
+  const re = type === 'high-shelf' ? (x * x) / (1 + x * x) : 1 / (1 + x * x), im = type === 'high-shelf' ? x / (1 + x * x) : -x / (1 + x * x);
+  return 10 * Math.log10((1 + k * re) ** 2 + (k * im) ** 2);
+}
+
 // Which modules differ from the shipped defaults (shown as "edited" on the cards).
 export function changedModules(params) {
   const defaults = defaultChain();

@@ -69,6 +69,12 @@ const entries = [
   ['eq.frequency', 'Frequency', 'The centre or corner frequency of the band, 20 Hz–20 kHz.', 'The slider is logarithmic. Frequencies above 0.45 × the sample rate run at that limit.'],
   ['eq.gain', 'Gain', 'Boost or cut of the band in dB (±18 dB).', 'Positive values boost, negative values cut. Not used by pass filters.'],
   ['eq.q', 'Q', 'Width of the band: higher Q is narrower.', 'Q from 0.2 (very wide) to 12 (very narrow).'],
+  ['eq.dynamic', 'Dynamic', 'Lets the band move with the sound: above the threshold it gets extra gain, up to the range.', 'For bells and shelves. The band listens to its own part of the signal, before its own Gain. Below the threshold it is the same static band. Bells use the band\'s Q; moving shelves are gentle (6 dB per octave).'],
+  ['eq.dynamic-stereo', 'Dynamic: stereo', 'Whether both channels move together, each by itself, or Mid and Side each by itself.', 'Only the moving part follows this choice; Gain always applies to left and right alike. With separate Left and Right bands (not Link) each channel always listens to itself.'],
+  ['eq.dynamic-threshold', 'Dynamic: threshold', 'The level of the band above which it starts to move.', 'In dBFS, read like the compressor\'s threshold: a steady tone at the band\'s frequency with a peak of −30 dBFS reads −30.'],
+  ['eq.dynamic-range', 'Dynamic: range', 'The most the band adds to its gain: negative turns it down, positive turns it up.', 'The gain moves as far as the level is over the threshold, and stops at the range.'],
+  ['eq.dynamic-attack', 'Dynamic: attack', 'How fast the band moves once the level is above the threshold.', 'Time to 63 % of the way. Measuring a low frequency takes about one period more (10 ms at 100 Hz).'],
+  ['eq.dynamic-release', 'Dynamic: release', 'How fast the band goes back when the level falls.', 'Time to 63 % of the way back.'],
   // Dynamics
   ['dynamics.on', 'Compressor on', 'Switches the compressor on or off (bypass).', 'Bypass crossfades over 20 ms; the detector keeps running so it starts settled.'],
   ['dynamics.mode', 'Mode', 'How the gain reduction moves: Transparent, Opto, FET or Bus.', 'All modes reach the same reduction on a steady centred sound; they differ in attack, release and stereo linking. The names describe behaviour, not models of hardware.'],

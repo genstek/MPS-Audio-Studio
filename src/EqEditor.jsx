@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BANDS_PER_CHANNEL, BAND_TYPES, BOUNDS, editBand, resolveForSampleRate, setEqMode } from './dsp/chain-params.js';
+import { BANDS_PER_CHANNEL, BAND_TYPES, BOUNDS, DYNAMIC_STEREO, defaultBandDynamic, editBand, resolveForSampleRate, setEqMode } from './dsp/chain-params.js';
 import { designBand } from './dsp/eq-design.js';
 import { biquadResponseDb } from './dsp/biquad.js';
+import { isDynamic, isDynamicType } from './dsp/dynamic-band.js';
+import { dynamicBandDb } from './previews.js';
 import { ParamField } from './ParamField.jsx';
 import { useEased } from './ProcessorPreviews.jsx';
 import { HelpTip } from './HelpTip.jsx';
@@ -21,6 +23,7 @@ const PLOT_H = VIEW.height - VIEW.top - VIEW.bottom;
 const AXIS_DB = 24;
 const TYPE_LABELS = { bell: 'Bell', 'low-shelf': 'Low shelf', 'high-shelf': 'High shelf', 'high-pass': 'High-pass', 'low-pass': 'Low-pass' };
 const hasGain = type => type === 'bell' || type === 'low-shelf' || type === 'high-shelf';
+const STEREO_LABELS = { link: 'Linked (the louder channel)', lr: 'Left and right apart', ms: 'Mid and Side apart' };
 const roundFrequency = f => (f >= 100 ? Math.round(f) : Math.round(f * 10) / 10);
 const clamp = (value, [min, max]) => Math.min(max, Math.max(min, value));
 const frequencyLabel = f => (f >= 1000 ? `${Number((f / 1000).toFixed(2))} kHz` : `${Number(f.toFixed(1))} Hz`);
@@ -38,9 +41,12 @@ function scales(sampleRate) {
   };
 }
 
-function responseOf(bands, sampleRate) {
+// gainsDb: what the moving part of each dynamic band adds; without it the curve of the bands at rest.
+function responseOf(bands, sampleRate, gainsDb = null) {
+  const moving = gainsDb ? bands.map((band, i) => [band, gainsDb[i]]).filter(([band, gain]) => isDynamic(band) && gain !== 0) : [];
   const designs = bands.filter(band => band.enabled).map(band => designBand(band, sampleRate));
-  return f => designs.reduce((sum, coefficients) => sum + biquadResponseDb(coefficients, f, sampleRate), 0);
+  return f => designs.reduce((sum, coefficients) => sum + biquadResponseDb(coefficients, f, sampleRate), 0)
+    + moving.reduce((sum, [band, gain]) => sum + dynamicBandDb(f, band, gain, sampleRate), 0);
 }
 
 function curvePath(response, scale) {
@@ -71,6 +77,16 @@ export function EqThumbnail({ params, sampleRate }) {
       <path d={path} />
     </svg>
   );
+}
+
+// What the selected band's moving part does now, in numbers.
+function DynamicReading({ gains, split, lane }) {
+  const text = gain => gainLabel(Math.abs(gain) < 0.05 ? 0 : gain);
+  let value = '—';
+  if (gains && split === 'ms') value = `Mid ${text(gains[0])}, Side ${text(gains[1])}`;
+  else if (gains && split === 'lr') value = `L ${text(gains[0])}, R ${text(gains[1])}`;
+  else if (gains) value = text(gains[lane]);
+  return <span className="dynamic-reading">Now: <output aria-label="Dynamic gain now" aria-live="off">{value}</output></span>;
 }
 
 function Spectrum({ engine, sampleRate, scale }) {
@@ -114,7 +130,22 @@ function Spectrum({ engine, sampleRate, scale }) {
   return <canvas ref={canvas} className="eq-spectrum" aria-hidden="true" />;
 }
 
-export function EqEditor({ params, update, sampleRate, engine }) {
+// The gain every dynamic band has now, measured by the running chain; null while nothing is measured.
+function useDynamicGains(engine, active) {
+  const [gains, setGains] = useState(null);
+  useEffect(() => {
+    let timer;
+    const stop = engine.current?.onMeters(meters => {
+      setGains(meters.dynamicGains ?? null);
+      clearTimeout(timer);
+      timer = setTimeout(() => setGains(null), 500); // reports stop when the output is closed
+    });
+    return () => { stop?.(); clearTimeout(timer); setGains(null); };
+  }, [engine, active]);
+  return gains;
+}
+
+export function EqEditor({ params, update, sampleRate, engine, active }) {
   const [view, setView] = useState('parametric');
   const graphic = view === 'graphic';
   const linked = params.eq.mode === 'link';
@@ -131,6 +162,13 @@ export function EqEditor({ params, update, sampleRate, engine }) {
   const path = useMemo(() => curvePath(response, scale), [response, scale]);
   const otherPath = useMemo(() => (other ? curvePath(responseOf(other, sampleRate), scale) : null), [other, sampleRate, scale]);
   const band = params.eq[channel][selected];
+  const dynamic = band.dynamic ?? defaultBandDynamic(); // a band without it is static
+  const gains = useDynamicGains(engine, active);
+  const lane = channel === 'left' ? 0 : 1;
+  const anyDynamic = bands.some(isDynamic);
+  const rangePath = useMemo(() => (anyDynamic ? curvePath(responseOf(bands, sampleRate, bands.map(b => b.dynamic?.rangeDb ?? 0)), scale) : null), [anyDynamic, bands, sampleRate, scale]);
+  const livePath = anyDynamic && gains ? curvePath(responseOf(bands, sampleRate, gains.map(pair => pair[lane])), scale) : null;
+  const editDynamic = (changes, key) => edit(selected, { dynamic: { ...dynamic, ...changes } }, key);
 
   const edit = (index, changes, key) => update(p => editBand(p, channel, index, changes), key);
   function chooseChannel(next) {
@@ -160,7 +198,7 @@ export function EqEditor({ params, update, sampleRate, engine }) {
     const free = params.eq[channel].findIndex(b => !b.enabled);
     if (free < 0) return;
     const { frequency, gain } = toPlot(event);
-    edit(free, { enabled: true, type: 'bell', frequency, gain, q: 1 });
+    edit(free, { enabled: true, type: 'bell', frequency, gain, q: 1, dynamic: undefined });
     setSelected(free);
   }
   function keyDown(event, index) {
@@ -212,11 +250,13 @@ export function EqEditor({ params, update, sampleRate, engine }) {
             <g key={g} className={g === 0 ? 'eq-grid zero' : 'eq-grid'}><line x1={VIEW.left} x2={VIEW.width - VIEW.right} y1={scale.y(g)} y2={scale.y(g)} /><text x={VIEW.left - 4} y={scale.y(g) + 3} textAnchor="end">{g}</text></g>
           ))}
           {otherPath && <path className="eq-curve other" d={otherPath} />}
+          {rangePath && <path className="eq-curve range" d={rangePath} />}
           <path className="eq-curve" d={path} />
+          {livePath && <path className="eq-curve live" d={livePath} />}
           {!graphic && bands.map((b, index) => b.enabled && (
             <circle key={index} className={index === selected ? 'eq-point selected' : 'eq-point'} tabIndex={0} role="button"
               cx={scale.x(b.frequency)} cy={scale.y(hasGain(b.type) ? b.gain : response(b.frequency))} r={index === selected ? 8 : 6}
-              aria-label={`Band ${index + 1}: ${TYPE_LABELS[b.type]}, ${frequencyLabel(b.frequency)}${hasGain(b.type) ? `, ${gainLabel(b.gain)}` : ''}, Q ${b.q}`}
+              aria-label={`Band ${index + 1}: ${TYPE_LABELS[b.type]}, ${frequencyLabel(b.frequency)}${hasGain(b.type) ? `, ${gainLabel(b.gain)}` : ''}, Q ${b.q}${isDynamic(b) ? ', dynamic' : ''}`}
               onPointerDown={event => pointerDown(event, index)} onFocus={() => setSelected(index)} onKeyDown={event => keyDown(event, index)} />
           ))}
         </svg>
@@ -245,6 +285,28 @@ export function EqEditor({ params, update, sampleRate, engine }) {
           onChange={value => edit(selected, { gain: Math.round(value * 10) / 10 }, `field-g-${channel}-${selected}`)} />
         <ParamField label="Q" unit="" min={BOUNDS.q[0]} max={BOUNDS.q[1]} step={0.01} value={band.q} log help="eq.q"
           onChange={value => edit(selected, { q: Math.round(value * 100) / 100 }, `field-q-${channel}-${selected}`)} />
+        <div className="band-fields-row">
+          <label className="toggle"><input type="checkbox" checked={dynamic.enabled} disabled={!isDynamicType(band.type)} onChange={e => editDynamic({ enabled: e.target.checked })} />Dynamic</label><HelpTip id="eq.dynamic" className="inline" />
+          {dynamic.enabled && isDynamicType(band.type) && <>
+            <label className="select-field">Stereo
+              <select value={linked ? dynamic.stereo : 'lr'} disabled={!linked} onChange={e => editDynamic({ stereo: e.target.value })}>
+                {DYNAMIC_STEREO.map(value => <option key={value} value={value}>{STEREO_LABELS[value]}</option>)}
+              </select>
+            </label><HelpTip id="eq.dynamic-stereo" className="inline" />
+            <DynamicReading gains={gains?.[selected]} split={linked ? dynamic.stereo : null} lane={lane} />
+          </>}
+        </div>
+        {dynamic.enabled && isDynamicType(band.type) && <>
+          <ParamField label="Threshold" unit="dB" min={BOUNDS.threshold[0]} max={BOUNDS.threshold[1]} step={0.5} value={dynamic.thresholdDb} help="eq.dynamic-threshold"
+            onChange={value => editDynamic({ thresholdDb: value }, `field-dt-${channel}-${selected}`)} />
+          <ParamField label="Range" unit="dB" min={BOUNDS.dynamicRange[0]} max={BOUNDS.dynamicRange[1]} step={0.5} value={dynamic.rangeDb} help="eq.dynamic-range"
+            onChange={value => editDynamic({ rangeDb: value }, `field-dr-${channel}-${selected}`)} />
+          <ParamField label="Attack" unit="ms" min={BOUNDS.dynamicAttack[0]} max={BOUNDS.dynamicAttack[1]} step={0.1} value={dynamic.attackMs} log help="eq.dynamic-attack"
+            onChange={value => editDynamic({ attackMs: Math.round(value * 10) / 10 }, `field-da-${channel}-${selected}`)} />
+          <ParamField label="Release" unit="ms" min={BOUNDS.dynamicRelease[0]} max={BOUNDS.dynamicRelease[1]} step={1} value={dynamic.releaseMs} log help="eq.dynamic-release"
+            onChange={value => editDynamic({ releaseMs: Math.round(value) }, `field-de-${channel}-${selected}`)} />
+          <p className="fine-print">The solid curve is the EQ at rest, the dotted one with every dynamic band at its full range. While audio plays, the blue one is the EQ at this moment{linked && dynamic.stereo !== 'link' ? ` (${dynamic.stereo === 'ms' ? 'Mid' : 'left channel'})` : ''}.</p>
+        </>}
         {band.frequency > scale.fMax && <p className="fine-print">Above {frequencyLabel(scale.fMax)} for this sample rate: it runs at {frequencyLabel(scale.fMax)}.</p>}
       </section>
       <p className="fine-print">{BANDS_PER_CHANNEL} bands per channel. In Link mode an edit applies to both channels.</p>

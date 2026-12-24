@@ -24,6 +24,7 @@
 [data-processor-skin] .transfer-graph svg { height: 100%; width: 100%; }
 [data-processor-skin] .eq-plot { background: #0b1114; box-shadow: inset 0 2px 8px #0008; }
 [data-processor-skin] .eq-curve { stroke: #e6bd7e; }
+[data-processor-skin] .eq-curve.live { stroke: #7cb8ff; }
 [data-processor-skin] .eq-curve.other { stroke: #80d1e0; }
 [data-processor-skin] .gr-meter { width: 16px; border-color: #505b60; background: repeating-linear-gradient(to top, #182125 0 5px, #080c0f 5px 7px); }
 [data-processor-skin] .gr-fill { background: repeating-linear-gradient(to bottom, #e4ba72 0 5px, #080c0f 5px 7px); }

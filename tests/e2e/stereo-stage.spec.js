@@ -153,7 +153,7 @@ test('LAS-260: with Record moves a drag is written into the timeline, the point 
   expect(lead.automation.pan.points).toEqual([]);
   // The point shows what plays at the position: here the end of the take, before the lane goes back.
   const reached = gtr.automation.pan.points.filter(p => p.value < -0.79).at(-1).time;
-  await ui.dialog.getByRole('slider', { name: 'Position' }).fill((reached - 0.01).toFixed(2));
+  await ui.dialog.getByRole('slider', { name: 'Position' }).fill(String(Number((reached - 0.01).toFixed(2)))); // “1.4”, as the slider writes it
   await expect(ui.point(/gtr\.wav/)).toHaveAccessibleName(/(79|80|81) % left, (49|50|51) % back.*moved by automation/);
   // Without Record moves the timeline is not touched, and the stage says why the point stays.
   await ui.button('Record moves').click();

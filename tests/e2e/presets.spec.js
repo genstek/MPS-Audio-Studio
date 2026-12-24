@@ -84,7 +84,7 @@ test('LAS-33: save a customised chain as a preset, reload, apply it exactly, ren
   await ui.dialog.getByLabel('Preset name').fill('Night drive');
   await ui.dialog.getByRole('button', { name: 'Save current settings as preset' }).click();
   await expect(ui.status).toHaveText('Saved the preset “Night drive”.');
-  await expect(ui.item('Night drive')).toContainText('saved settings · chain v4'); // schema v4 since the de-esser (#56)
+  await expect(ui.item('Night drive')).toContainText('saved settings · chain v5'); // schema v5 since the dynamic EQ (#56)
   for (const [width, height] of [[360, 780], [1280, 720]]) {
     await page.setViewportSize({ width, height });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width}px: no horizontal page scroll`).toBe(true);

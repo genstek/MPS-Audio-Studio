@@ -144,7 +144,7 @@ export function MixerPanel({ chain, engine, track, sampleRate, listening, onList
       </div>
       <EditorDialog title="EQ" {...windowProps('eq')} headerExtra={editorTools} toolbar={layoutChooser}>
         <ModulePresets module="eq" params={params} update={update} />
-        <EqEditor params={params} update={update} sampleRate={sampleRate} engine={engine} />
+        <EqEditor params={params} update={update} sampleRate={sampleRate} engine={engine} active={active} />
       </EditorDialog>
       <EditorDialog title="Dynamics" {...windowProps('dynamics')} headerExtra={editorTools} toolbar={layoutChooser}>
         <ModulePresets module="compressor" params={params} update={update} />

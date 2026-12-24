@@ -54,7 +54,7 @@ class ChainProcessor extends AudioWorkletProcessor {
     this.reading = this.output.process(output, frames) ?? this.reading;
     this.sinceMeter += frames;
     if (this.sinceMeter >= this.meterEvery) {
-      this.port.postMessage({ type: 'meters', deEsserGainReductionDb: this.deEsserPeak, compressorGainReductionDb: this.compressorPeak, limiterGainReductionDb: this.limiterPeak, output: this.reading });
+      this.port.postMessage({ type: 'meters', deEsserGainReductionDb: this.deEsserPeak, compressorGainReductionDb: this.compressorPeak, limiterGainReductionDb: this.limiterPeak, dynamicGains: this.chain.dynamicGains, output: this.reading });
       this.reading = null;
       this.sinceMeter = 0;
       this.deEsserPeak = 0;
