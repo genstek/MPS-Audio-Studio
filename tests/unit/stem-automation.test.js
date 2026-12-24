@@ -20,7 +20,7 @@ describe('schema', () => {
   test('files without automation load as off and empty; curve defaults to linear; the copy is clean', () => {
     expect(validateAutomation(undefined)).toEqual(defaultAutomation());
     const input = { pan: { enabled: true, points: [{ time: 1, value: 0.5, extra: 1 }] } };
-    expect(validateAutomation(input)).toEqual({ pan: { enabled: true, points: [{ time: 1, value: 0.5, curve: 'linear' }] }, width: { enabled: false, points: [] } });
+    expect(validateAutomation(input)).toEqual({ pan: { enabled: true, points: [{ time: 1, value: 0.5, curve: 'linear' }] }, width: { enabled: false, points: [] }, autoPan: null });
     expect(input.pan.points[0].extra).toBe(1);
   });
 

@@ -8,7 +8,7 @@
 // source and start new ones the same way. Alignment policy: each stem starts at session time
 // `offset` (0 by default, set in samples of the playback rate); the session lasts as long as the
 // longest stem; stems at another sample rate are resampled by the browser for playback.
-import { defaultAutomation, laneActive, laneBreakpoints, splitAt, validateAutomation, valueAt } from './dsp/stem-automation.js';
+import { defaultAutomation, laneActive, laneBreakpoints, panAutomated, panBreakpoints, splitAt, validateAutomation, valueAt } from './dsp/stem-automation.js';
 import { DEFAULT_WIDTH, deltaGains, LR2_Q, validateStemWidth } from './dsp/stem-width.js';
 
 export const START_LEAD_SECONDS = 0.05; // time for every source to be scheduled before the shared start
@@ -76,7 +76,7 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
   // A lane held by hand (touch, LAS-257) is left out: the hand decides until it lets go.
   function automatedParams(stem) {
     const out = [];
-    const pan = 'pan' in stem.touched ? null : laneBreakpoints(stem.automation.pan);
+    const pan = 'pan' in stem.touched ? null : panBreakpoints(stem.automation, stem.pan);
     if (pan) out.push([stem.panner.pan, pan]);
     const width = stem.width.enabled && stem.widthNodes.length && !('width' in stem.touched) ? laneBreakpoints(stem.automation.width) : null;
     if (width) {
@@ -269,7 +269,11 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
     setPan(id, value) {
       const stem = stems.find(s => s.id === id);
       stem.pan = Math.max(-1, Math.min(1, value));
-      if (laneActive(stem.automation.pan) || 'pan' in stem.touched) return; // kept for when the lane is switched off
+      if ('pan' in stem.touched || laneActive(stem.automation.pan)) return; // kept for when the lane is switched off
+      if (panAutomated(stem.automation)) { // Auto Pan alone: the slider still decides outside its range
+        if (playing) scheduleAutomation(stem);
+        return;
+      }
       stem.panner.pan.setTargetAtTime(stem.pan, context.currentTime, GATE_RAMP_SECONDS / 3);
     },
     // Per-stem width (LAS-128): { enabled, width 0–2, crossoverHz }. Refuses values outside the bounds
@@ -296,13 +300,14 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
         glideTo(low.gain, 0);
       }
     },
-    // Pan and Width automation (LAS-256): a patch of whole lanes, { pan } and/or { width }. Refuses
+    // Pan and Width automation (LAS-256): a patch of whole parts, { pan }, { width }
+    // and/or { autoPan }. Refuses
     // invalid times and values (StemAutomationError) and leaves the stem as it was.
     setAutomation(id, patch) {
       const stem = stems.find(s => s.id === id);
       const before = stem.automation;
       stem.automation = validateAutomation({ ...before, ...patch });
-      if (laneActive(before.pan) && !laneActive(stem.automation.pan)) glideTo(stem.panner.pan, stem.pan);
+      if (panAutomated(before) && !panAutomated(stem.automation)) glideTo(stem.panner.pan, stem.pan);
       if (stem.widthNodes.length && laneActive(before.width) && !laneActive(stem.automation.width)) {
         const [direct, filtered] = widthGains(stem);
         glideTo(stem.widthNodes.high.gain, direct);
@@ -326,7 +331,7 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
       const stem = stems.find(s => s.id === id);
       if (!stem || !(lane in stem.touched)) return;
       delete stem.touched[lane];
-      if (laneActive(stem.automation[lane])) {
+      if (lane === 'pan' ? panAutomated(stem.automation) : laneActive(stem.automation.width)) {
         if (playing) scheduleAutomation(stem);
       } else if (lane === 'pan') glideTo(stem.panner.pan, stem.pan);
       else if (stem.widthNodes.length) {

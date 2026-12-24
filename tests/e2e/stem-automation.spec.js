@@ -150,3 +150,15 @@ test('LAS-256: a recalled session shows its automation, plays it and exports it'
   const fixed = await save('lead-stem.wav');
   expect(fixed[0]).toEqual(fixed[1]);
 });
+
+test('LAS-258: live Auto Pan equals the offline render, also after a seek into the middle and a pause', async ({ page }) => {
+  await page.goto('/');
+  const at = block => (block * 128) / 48000;
+  const autoPan = { enabled: true, from: 0.2, period: 0.3, cycles: 2.5, depth: 0.9, center: -0.1, direction: 'left', phase: 30 };
+  const results = await compare(page, { rate: 48000, seconds: 1.8, automation: { ...automation, autoPan }, actions: [{ at: at(150), do: 'seek', to: 0.5 }, { at: at(300), do: 'pause' }, { at: at(330), do: 'resume' }] });
+  expect(results).toHaveLength(3);
+  for (const result of results) {
+    expect(result.compared).toBeGreaterThan(5000);
+    expect(result.largest).toBeLessThan(2e-5);
+  }
+});

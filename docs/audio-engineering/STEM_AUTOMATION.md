@@ -49,3 +49,14 @@ Stems dialog, **Automation**, below the strips. It edits the lane of one stem an
 - **Recording:** while the control moves, it replaces the lane in the sound at once (`session.touch`), but nothing is stored until it is let go. Times come from the session position on the audio clock. A still hand is recorded as a flat line, and points that a straight line already describes to within 1 % are left out. Seeking, stopping, leaving the armed range or switching stem ends the take.
 - **Undo:** one step per finished edit or take, separate for every stem and lane and separate from the mixer's Undo. Ctrl/Cmd+Z inside the editor uses it. Switching modes is not a step. The history is not saved.
 - **Limits:** only one lane is shown at a time. Up to 300 point handles are drawn; zoom in for more. Recording was tested with synthetic pointer and key input in Chromium, not with a person on a Mac.
+
+## Auto Pan (LAS-258)
+
+A repeated smooth move over one time range: start, seconds per cycle, repeats (halves allowed), depth, middle, first direction and phase. It is stored as `automation.autoPan` (`null` until used) and turned into the same straight segments as points, 32 per cycle, within 0.5 % of a sine.
+
+- **Order:** inside its range Auto Pan replaces the pan points, and the points replace the slider. Nothing is ever added together. Outside the range the points or the slider apply exactly as before.
+- **Edges:** the first and last 50 ms move between the outside value and the wave, so a wave that starts at the side does not click.
+- **Phase** is a function of session time only: a seek, a pause or a reopened project finds the same place in the wave.
+- **Convert to points** writes the same line as points and switches Auto Pan off, as one undo step. The two renders differ by less than 10⁻³ of full scale.
+- Right – left – right in one pass: one cycle with phase 90°.
+- It moves the sound and never repeats it; the delay is a separate feature (LAS-259).

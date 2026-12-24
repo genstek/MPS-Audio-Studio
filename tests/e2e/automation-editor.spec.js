@@ -72,7 +72,7 @@ test('LAS-257: exact points by number, drag, hold, copy and paste, clear, undo; 
   expect(pan.points[1].time).toBeCloseTo(0.75, 1);
   expect(pan.points[1].value).toBeCloseTo(0.4, 1);
   // One undo reverts that drag only.
-  await ui.button('Undo point edit').click();
+  await ui.button('Undo edit').click();
   [{ pan }] = await savedAutomation(ui, page);
   expect(pan.points.map(p => [p.time, p.value])).toEqual([[0.5, 0.8], [1, -0.8], [1.25, 0]]);
 
@@ -96,10 +96,10 @@ test('LAS-257: exact points by number, drag, hold, copy and paste, clear, undo; 
   await ui.button('Select all').click();
   await ui.button('Clear lane').click();
   await ui.count(0);
-  await ui.button('Undo point edit').click();
+  await ui.button('Undo edit').click();
   expect((await savedAutomation(ui, page))[0].pan.points).toEqual(cleared);
   // The other stem was never touched, and the slider value is back in Manual.
-  expect((await savedAutomation(ui, page))[1]).toEqual({ pan: { enabled: false, points: [] }, width: { enabled: false, points: [] } });
+  expect((await savedAutomation(ui, page))[1]).toEqual({ pan: { enabled: false, points: [] }, width: { enabled: false, points: [] }, autoPan: null });
   await ui.button('Manual').click();
   expect((await savedAutomation(ui, page))[0].pan).toEqual({ enabled: false, points: cleared });
 });
@@ -166,7 +166,7 @@ test('LAS-257: Write records a gesture against the playback position, only insid
   expect(take.at(-1)).toEqual(before[1]);
   expect(second.pan.points).toEqual([]);
   // One undo while still playing: exactly the points before the gesture.
-  await ui.button('Undo point edit').click();
+  await ui.button('Undo edit').click();
   expect((await savedAutomation(ui, page))[0].pan.points).toEqual(before);
 
   // Armed for a range that is not playing now: refused, nothing written.
@@ -207,4 +207,40 @@ test('LAS-257: the editor fits narrow windows without sideways scrolling', async
   const ui = await openStems(page, [['gtr.wav', wav(2, 440)]]);
   await ui.graph.scrollIntoViewIfNeeded();
   expect(await ui.dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('LAS-258: Auto Pan fits a range, is heard and exported there only, survives a session file, and converts to points in one undo step', async ({ page }) => {
+  const ui = await openStems(page, [['gtr.wav', wav(4, 440)], ['lead.wav', wav(4, 880)]]);
+  await ui.button('Auto Pan off').click();
+  for (const [label, value] of [['Repeats', '2'], ['Depth (%)', '80']]) {
+    await ui.editor.getByLabel(label).fill(value);
+    await ui.editor.getByLabel(label).press('Enter');
+  }
+  for (const [label, value] of [['To (s)', '3'], ['From (s)', '1']]) {
+    await ui.editor.getByLabel(label).fill(value);
+    await ui.editor.getByLabel(label).press('Enter');
+  }
+  await ui.button('Fit to time range').click();
+  await expect(ui.editor.getByLabel('One cycle (s)')).toHaveValue('1');
+  await expect(ui.editor.getByRole('group', { name: 'Auto Pan (on, 1.000 s – 3.000 s)' })).toBeVisible();
+  // Seeking into the middle shows the phase of that place.
+  await ui.dialog.getByRole('slider', { name: 'Position' }).fill('2.25');
+  await expect(ui.editor.getByTestId('automation-readout')).toHaveText('Playhead 2.250 s · Pan 80 % right (Auto Pan)');
+  await page.screenshot({ path: test.info().outputPath('auto-pan.png') });
+
+  const wave = [[0.5, 0], [1.25, 80], [1.75, -80], [2.25, 80], [2.75, -80], [3.5, 0]];
+  const before = await rendered(ui, page, 'gtr-stem.wav');
+  for (const [second, value] of wave) expect(Math.abs(panAt(before, second) - value), `pan at ${second} s`).toBeLessThan(3);
+  const settings = (await savedAutomation(ui, page))[0].autoPan;
+
+  await ui.button('Convert to points').click();
+  await expect(ui.button('Auto Pan off')).toBeVisible();
+  const after = await rendered(ui, page, 'gtr-stem.wav');
+  let largest = 0;
+  for (let c = 0; c < 2; c++) for (let n = 0; n < after[c].length; n++) largest = Math.max(largest, Math.abs(after[c][n] - before[c][n]));
+  expect(largest).toBeLessThan(1e-3);
+  await ui.button('Undo edit').click();
+  const undone = (await savedAutomation(ui, page))[0];
+  expect(undone.autoPan).toEqual(settings);
+  expect(undone.pan.points).toEqual([]);
 });

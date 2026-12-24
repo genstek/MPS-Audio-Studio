@@ -385,6 +385,7 @@ dialog .file-picker { grid-area: auto; }
 .automation-neutral { stroke: #39434c; stroke-dasharray: 4 4; }
 .automation-range { fill: #d7af6c; opacity: 0.14; }
 .automation-line { fill: none; stroke: #7fb8d8; stroke-width: 2; }
+.automation-auto { fill: none; stroke: #d7af6c; stroke-width: 2; }
 .automation-point { fill: #7fb8d8; stroke: #0c1013; stroke-width: 1.5; cursor: grab; }
 .automation-point.is-selected { fill: #d7af6c; }
 .automation-graph.is-draw .automation-point { pointer-events: none; }
