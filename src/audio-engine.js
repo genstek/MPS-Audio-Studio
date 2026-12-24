@@ -75,10 +75,13 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
     monitor = createMonitor(context, masterDb);
   }
 
-  // Both output stages keep running, the idle one on silence. Only the one that is heard may speak, or
-  // its zeros would alternate with the readings of the other.
+  // Both output stages keep running, the idle one on silence. Only the one that played last may speak, so
+  // the reverb tail after Pause is still read and the zeros of the idle one stay out.
+  let stemsHeard = false;
   function forwardMeters(meters, fromStems) {
-    if (Boolean(stemSession?.playing()) !== fromStems && (output || !fromStems)) return;
+    if (stemSession?.playing()) stemsHeard = true;
+    else if (source || comparison) stemsHeard = false;
+    if (stemsHeard !== fromStems && (output || !fromStems)) return;
     meterListeners.forEach(listener => listener(meters));
   }
 
@@ -374,6 +377,7 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
       stemEpoch += 1;
       stemSession?.dispose();
       stemSession = null;
+      stemsHeard = false;
       stemOutput?.reset?.();
     },
     // Decodes a stem WAV at the playback rate and adds it; the file's own rate and channel count are

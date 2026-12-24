@@ -47,6 +47,11 @@ test('correlation: same, opposite, quadrature, one-sided and mono', () => {
   expect(last([tone(0), tone(Math.PI / 2)])).toBeCloseTo(0, 3);
   expect(last([tone(0), new Float32Array(rate)])).toBeNull();
   expect(last([tone(0)])).toBeNull();
+  // The mean does not count, as in the file analysis: an offset neither hides nor makes a relation.
+  const raised = (channel, by) => channel.map(v => v + by);
+  expect(last([raised(tone(0), 0.3), raised(tone(Math.PI), 0.3)])).toBeCloseTo(-1, 6);
+  expect(last([raised(tone(0), 0.3), raised(tone(Math.PI / 2), -0.3)])).toBeCloseTo(0, 3);
+  expect(last([new Float32Array(rate).fill(0.3), new Float32Array(rate).fill(0.3)])).toBeNull();
 });
 
 test('silence reads nothing, bad samples count as silence, reset forgets, and the block size does not matter', () => {

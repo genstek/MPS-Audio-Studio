@@ -25,7 +25,7 @@ test('live loudness, true peak, correlation and gain-reduction history follow th
   await expect.poll(() => number(reading(window, 'Momentary (0.4 s)'))).toBeCloseTo(-20, 0);
   await expect.poll(() => number(reading(window, 'True peak'))).toBeCloseTo(-20, 0);
   await expect(reading(window, 'Correlation L/R')).toHaveText('1.00');
-  const history = window.getByRole('img', { name: /^Gain reduction in the last 10 seconds/ });
+  const history = window.getByRole('img', { name: /^Gain reduction in the last \d+ s:/ });
   await expect(history).toHaveAccessibleName(/largest 0\.0 dB/);
   await window.getByLabel('Compressor on', { exact: true }).check();
   const threshold = window.getByRole('spinbutton', { name: 'Threshold (dB)' });
@@ -55,7 +55,7 @@ test('removing the track with the editor open clears the readings and the histor
   await window.getByLabel('Compressor on', { exact: true }).check();
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(reading(window, 'Momentary (0.4 s)')).toContainText('LUFS');
-  const history = window.getByRole('img', { name: /^Gain reduction in the last 10 seconds/ });
+  const history = window.getByRole('img', { name: /^Gain reduction in the last \d+ s:/ });
   await expect.poll(() => history.locator('rect').count()).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Remove track' }).first().click();
   for (const name of ['Momentary (0.4 s)', 'True peak', 'Correlation L/R']) await expect(reading(window, name)).toHaveText('—');

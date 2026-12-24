@@ -31,15 +31,17 @@ export function LiveMeters({ engine, which, active }) {
     // A removed or replaced track takes its readings with it: no further report may come to clear them.
     return () => { stop?.(); clearTimeout(timer); bin.current = 0; setReading(EMPTY); setHistory([]); };
   }, [engine, which, active]);
+  // The history begins when the window opens, so it says how far back it goes.
+  const seconds = Math.min(HISTORY_SECONDS, Math.max(1, Math.round(history.length * BIN_SECONDS)));
   const largest = history.reduce((max, value) => Math.max(max, value), 0);
   const bars = history.map((value, i) => ({ x: BINS - history.length + i, height: Math.min(RANGE_DB, value) })).filter(bar => bar.height > 0.05);
   return (
     <section className="live-meters" aria-label="Live output readings">
-      <svg className="gr-history" viewBox={`0 0 ${BINS} ${RANGE_DB}`} preserveAspectRatio="none" role="img" aria-label={`Gain reduction in the last ${HISTORY_SECONDS} seconds: largest ${largest.toFixed(1)} dB`}>
+      <svg className="gr-history" viewBox={`0 0 ${BINS} ${RANGE_DB}`} preserveAspectRatio="none" role="img" aria-label={`Gain reduction in the last ${seconds} s: largest ${largest.toFixed(1)} dB`}>
         {[6, 12, 18].map(y => <line key={y} x1="0" x2={BINS} y1={y} y2={y} />)}
         {bars.map(bar => <rect key={bar.x} x={bar.x} y="0" width="1" height={bar.height} />)}
       </svg>
-      <p className="fine-print">Gain reduction, last {HISTORY_SECONDS} s, 0 to {RANGE_DB} dB downwards. Largest: {signed(largest === 0 ? 0 : -largest, 1, ' dB')}</p>
+      <p className="fine-print">Gain reduction, last {seconds} s, 0 to {RANGE_DB} dB downwards. Largest: {signed(largest === 0 ? 0 : -largest, 1, ' dB')}</p>
       <dl>
         <div><dt>Momentary (0.4 s)</dt><dd>{signed(reading.momentaryLufs, 1, ' LUFS')}</dd></div>
         <div><dt>Short-term (3 s)</dt><dd>{signed(reading.shortTermLufs, 1, ' LUFS')}</dd></div>
