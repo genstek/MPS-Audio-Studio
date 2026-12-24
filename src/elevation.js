@@ -17,9 +17,31 @@ export function createElevationPanner(context, pan, degrees) {
   return new PannerNode(context, { panningModel: 'HRTF', distanceModel: 'linear', rolloffFactor: 0, positionX: x, positionY: y, positionZ: z });
 }
 
+// Chromium loads its HRTF set for a sample rate when the first panner for it is made. An offline render that
+// starts while it loads can hang, and every later one with it: 21 of 480 did, and none of 960 that waited
+// after making the panner. Nothing tells when the set is there, so a short render after the wait confirms
+// it. The panner is kept, because the set is dropped with the last one that uses it.
+const LOAD_MS = 400, CONFIRM_MS = 4000;
+const ready = new Map(); // sample rate → promise of the panner kept
+export function prepareHrtf(sampleRate) {
+  if (!ready.has(sampleRate)) ready.set(sampleRate, loadHrtf(sampleRate));
+  return ready.get(sampleRate);
+}
+async function loadHrtf(sampleRate) {
+  const context = new OfflineAudioContext(2, 128, sampleRate);
+  const panner = createElevationPanner(context, 0, 0);
+  panner.connect(context.destination);
+  await new Promise(resolve => { setTimeout(resolve, LOAD_MS); });
+  let timer;
+  const hung = new Promise((_, reject) => { timer = setTimeout(reject, CONFIRM_MS, new Error('The browser did not load its headphone filters.')); });
+  try { await Promise.race([context.startRendering(), hung]); } finally { clearTimeout(timer); }
+  return panner;
+}
+
 // dB to add to the HRTF version so both have the same average level: the loudest ten seconds of the
 // file through each, rendered by the same browser. It does not know the listener's headphones or ears.
 export async function elevationMatchDb({ buffer, pan }, degrees) {
+  await prepareHrtf(buffer.sampleRate);
   const part = loudestPart(buffer);
   const render = async connect => {
     const context = new OfflineAudioContext(2, part[0].length + 2048, buffer.sampleRate);
