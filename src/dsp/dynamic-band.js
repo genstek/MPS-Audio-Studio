@@ -17,13 +17,16 @@ export const isDynamicType = type => type === 'bell' || type === 'low-shelf' || 
 export const isDynamic = band => band.enabled && band.dynamic?.enabled === true && isDynamicType(band.type);
 
 export function createDynamicBand(sampleRate, channelCount) {
-  const smoothing = Math.exp(-1 / (0.005 * sampleRate)); // settings glide, settled after about 20 ms
+  // Settings glide in two stages, settled after about 30 ms: one stage alone starts with a corner that
+  // a fast change of Q makes audible on a low tone.
+  const smoothing = Math.exp(-1 / (0.005 * sampleRate));
   const glide = (from, to) => (Math.abs(to - from) < 1e-6 ? to : to + (from - to) * smoothing);
   // One lane per channel, or Mid and Side.
   const lanes = Array.from({ length: channelCount }, () => ({
     s1: 0, s2: 0, power: 0, band: 0, gainDb: 0, over: 0,
     on: false, shape: 'bell', nextShape: 'bell',
     now: { frequency: 1000, q: 1, thresholdDb: 0, rangeDb: 0 },
+    halfway: { frequency: 1000, q: 1, thresholdDb: 0, rangeDb: 0 },
     target: { frequency: 1000, q: 1, thresholdDb: 0, rangeDb: 0 },
     attack: 0, release: 0, average: 0,
     ranFrequency: 0, ranQ: 0, a1: 0, a2: 0, a3: 0, damping: 1, pole: 0,
@@ -47,11 +50,15 @@ export function createDynamicBand(sampleRate, channelCount) {
 
   // The part of the signal this lane works on, and how far its level is above the threshold.
   function listen(lane, x) {
-    const { now, target } = lane;
-    now.frequency = glide(now.frequency, target.frequency);
-    now.q = glide(now.q, target.q);
-    now.thresholdDb = glide(now.thresholdDb, target.thresholdDb);
-    now.rangeDb = glide(now.rangeDb, target.rangeDb);
+    const { now, halfway, target } = lane;
+    halfway.frequency = glide(halfway.frequency, target.frequency);
+    halfway.q = glide(halfway.q, target.q);
+    halfway.thresholdDb = glide(halfway.thresholdDb, target.thresholdDb);
+    halfway.rangeDb = glide(halfway.rangeDb, target.rangeDb);
+    now.frequency = glide(now.frequency, halfway.frequency);
+    now.q = glide(now.q, halfway.q);
+    now.thresholdDb = glide(now.thresholdDb, halfway.thresholdDb);
+    now.rangeDb = glide(now.rangeDb, halfway.rangeDb);
     if (now.frequency !== lane.ranFrequency || now.q !== lane.ranQ) design(lane);
     if (lane.shape === 'bell') {
       const v3 = x - lane.s2;
@@ -102,6 +109,7 @@ export function createDynamicBand(sampleRate, channelCount) {
         for (const lane of lanes) {
           clear(lane);
           lane.shape = lane.nextShape;
+          Object.assign(lane.halfway, lane.target);
           Object.assign(lane.now, lane.target);
           design(lane);
         }
