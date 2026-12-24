@@ -4,10 +4,12 @@
 // parseChain() refuses anything outside them instead of guessing. Version 1 settings (files,
 // presets, stem sessions) are upgraded with Space switched off, so they sound exactly as before.
 // Version 3 adds the compressor's mode and detector high-pass; earlier settings get the compressor they had.
+// Version 4 adds the de-esser between EQ and compressor, switched off in earlier settings.
 export const CHAIN_SCHEMA = 'mps-chain';
-export const CHAIN_VERSION = 3;
-export const CHAIN_ORDER = ['eq', 'compressor', 'space', 'limiter'];
+export const CHAIN_VERSION = 4;
+export const CHAIN_ORDER = ['eq', 'deEsser', 'compressor', 'space', 'limiter'];
 const CHAIN_ORDER_V1 = ['eq', 'compressor', 'limiter'];
+const CHAIN_ORDER_V2 = ['eq', 'compressor', 'space', 'limiter']; // also version 3
 export const BANDS_PER_CHANNEL = 24;
 // What each mode does is described and measured in docs/audio-engineering/COMPRESSOR_MODES.md.
 export const COMPRESSOR_MODES = ['transparent', 'opto', 'fet', 'bus'];
@@ -29,6 +31,12 @@ export const BOUNDS = {
   ceiling: [-6, -0.1], // dBTP
   inputGain: [0, 24], // dB
   limiterRelease: [10, 1000], // ms
+  detectHz: [2000, 12000], // Hz, centre of the de-esser's band
+  detectQ: [0.5, 4],
+  deEsserThreshold: [-60, 0], // dBFS, level of the band
+  rangeDb: [0, 24], // dB, the most the de-esser takes away
+  deEsserAttack: [0.5, 50], // ms
+  deEsserRelease: [10, 500], // ms
   mix: [0, 100], // % wet (Space)
   preDelay: [0, 200], // ms
   decay: [0.2, 10], // s, time for the reverb to fall by 60 dB (RT60) at low frequencies
@@ -42,22 +50,31 @@ export const SPACE_PRESETS = {
   Hall: { mix: 22, preDelay: 30, decay: 2.6, damping: 35 },
   Plate: { mix: 20, preDelay: 5, decay: 1.6, damping: 15 },
 };
+export const DE_ESSER_MODES = ['split', 'wideband'];
+export const defaultDeEsser = () => ({ enabled: false, mode: 'split', detectHz: 6500, detectQ: 1, thresholdDb: -30, rangeDb: 6, attackMs: 1, releaseMs: 80 });
 export const defaultSpace = () => ({ enabled: false, mix: 20, preDelay: 20, decay: 1.8, damping: 40 });
 
 // Earlier schema versions are upgraded here, one step at a time: { [fromVersion]: params => params }.
 const MIGRATIONS = {
   // v1 → v2 (LAS-64): Space is added, switched off, in its place before the limiter.
   1: params => {
-    if (!Array.isArray(params.order) || params.order.join() !== CHAIN_ORDER_V1.join()) {
-      throw new ChainParamsError(`The processing order must be ${CHAIN_ORDER_V1.join(' → ')}.`);
-    }
-    return { ...params, version: 2, order: [...CHAIN_ORDER], space: defaultSpace() };
+    checkOrder(params.order, CHAIN_ORDER_V1);
+    return { ...params, version: 2, order: [...CHAIN_ORDER_V2], space: defaultSpace() };
   },
   // v2 → v3 (#56): the compressor's mode and detector high-pass, both as before.
   2: params => ({ ...params, version: 3, compressor: { ...object(params.compressor, 'Compressor'), ...COMPRESSOR_V3 } }),
+  // v3 → v4 (#56): the de-esser is added, switched off.
+  3: params => {
+    checkOrder(params.order, CHAIN_ORDER_V2);
+    return { ...params, version: 4, order: [...CHAIN_ORDER], deEsser: defaultDeEsser() };
+  },
 };
 
 export class ChainParamsError extends Error {}
+
+function checkOrder(order, expected) {
+  if (!Array.isArray(order) || order.join() !== expected.join()) throw new ChainParamsError(`The processing order must be ${expected.join(' → ')}.`);
+}
 
 // 24 bands from 30 Hz to 16 kHz, evenly spaced on a logarithmic scale; all off and flat.
 function defaultBands() {
@@ -76,6 +93,7 @@ export function defaultChain() {
     version: CHAIN_VERSION,
     order: [...CHAIN_ORDER],
     eq: { enabled: true, mode: 'link', left: defaultBands(), right: defaultBands() },
+    deEsser: defaultDeEsser(),
     compressor: { enabled: false, threshold: -18, ratio: 2, attack: 10, release: 150, knee: 6, makeup: 0, detector: 'peak', ...COMPRESSOR_V3 },
     space: defaultSpace(),
     limiter: { enabled: true, ceiling: -1, inputGain: 0, release: 100 },
@@ -129,10 +147,9 @@ export function validateChain(input) {
     if (!MIGRATIONS[version]) throw new ChainParamsError(`Chain settings version ${params.version} cannot be upgraded.`);
     params = MIGRATIONS[version](params);
   }
-  if (!Array.isArray(params.order) || params.order.join() !== CHAIN_ORDER.join()) {
-    throw new ChainParamsError(`The processing order must be ${CHAIN_ORDER.join(' → ')}.`);
-  }
+  checkOrder(params.order, CHAIN_ORDER);
   const eq = object(params.eq, 'EQ');
+  const deEsser = object(params.deEsser, 'De-esser');
   const compressor = object(params.compressor, 'Compressor');
   const limiter = object(params.limiter, 'Limiter');
   const space = object(params.space, 'Space');
@@ -145,6 +162,16 @@ export function validateChain(input) {
       mode: oneOf(eq.mode, ['link', 'independent'], 'EQ mode'),
       left: bands(eq.left, 'EQ left'),
       right: bands(eq.right, 'EQ right'),
+    },
+    deEsser: {
+      enabled: boolean(deEsser.enabled, 'De-esser enabled'),
+      mode: oneOf(deEsser.mode, DE_ESSER_MODES, 'De-esser mode'),
+      detectHz: number(deEsser.detectHz, BOUNDS.detectHz, 'De-esser frequency'),
+      detectQ: number(deEsser.detectQ, BOUNDS.detectQ, 'De-esser Q'),
+      thresholdDb: number(deEsser.thresholdDb, BOUNDS.deEsserThreshold, 'De-esser threshold'),
+      rangeDb: number(deEsser.rangeDb, BOUNDS.rangeDb, 'De-esser range'),
+      attackMs: number(deEsser.attackMs, BOUNDS.deEsserAttack, 'De-esser attack'),
+      releaseMs: number(deEsser.releaseMs, BOUNDS.deEsserRelease, 'De-esser release'),
     },
     compressor: {
       enabled: boolean(compressor.enabled, 'Compressor enabled'),
@@ -202,7 +229,12 @@ export function resolveForSampleRate(params, sampleRate) {
     }
     return { ...band, frequency: limit };
   });
-  return { params: { ...params, eq: { ...params.eq, left: clamp(params.eq.left, 'left'), right: clamp(params.eq.right, 'right') } }, warnings };
+  let { deEsser } = params;
+  if (deEsser.detectHz > limit) {
+    if (deEsser.enabled) warnings.push(`The de-esser frequency of ${deEsser.detectHz} Hz is above ${limit} Hz for ${sampleRate} Hz audio; it runs at ${limit} Hz.`);
+    deEsser = { ...deEsser, detectHz: limit };
+  }
+  return { params: { ...params, deEsser, eq: { ...params.eq, left: clamp(params.eq.left, 'left'), right: clamp(params.eq.right, 'right') } }, warnings };
 }
 
 // Edits one band. In Link mode an edit applies to the same band of both channels, so the two sets

@@ -1,8 +1,9 @@
 import { resolveForSampleRate, validateChain } from './chain-params.js';
+import { createDeEsser } from './de-esser.js';
 import { designBand, IDENTITY } from './eq-design.js';
 import { HALF, TAPS, interpolationBranches } from './true-peak.js';
 
-// The mastering chain (LAS-27): EQ → compressor → space (LAS-64) → limiter, processed sample by sample with state
+// The mastering chain (LAS-27): EQ → de-esser (#56) → compressor → space (LAS-64) → limiter, processed sample by sample with state
 // carried between blocks, so any block size gives the same output. The same code runs in the
 // AudioWorklet for preview (chain.worklet.js) and in renderChain() for offline export.
 //
@@ -164,6 +165,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
   let eqBands = [];
   const eqBandsFor = channel => (params.eq.mode === 'link' || channel === 0 ? params.eq.left : params.eq.right);
 
+  const deEsser = createDeEsser(sampleRate, channelCount);
   // Compressor state.
   // gainDb: the reduction of the set attack and release; slowDb: the slow stage; reductionDb: what is applied.
   // sidechain: detector high-pass states per channel, its cutoff, and its mix (0 = the detector hears the signal).
@@ -187,10 +189,12 @@ export function createChain(initialParams, sampleRate, channelCount) {
   // Space (reverb) state, sized for this sample rate.
   const sp = createSpace(sampleRate);
   // Processor mix: 0 = bypassed, 1 = processing; ramps linearly toward its target.
-  const mix = { eq: 0, compressor: 0, sidechain: 0, space: 0, limiter: 0 };
-  const mixTarget = { eq: 0, compressor: 0, sidechain: 0, space: 0, limiter: 0 };
+  // `listen` plays the de-esser's band instead of the signal. It is not a setting: only the live node can
+  // switch it on (setListen), so no file, preset or export can carry it.
+  const mix = { eq: 0, deEsser: 0, listen: 0, compressor: 0, sidechain: 0, space: 0, limiter: 0 };
+  const mixTarget = { eq: 0, deEsser: 0, listen: 0, compressor: 0, sidechain: 0, space: 0, limiter: 0 };
 
-  const meters = { compressorGainReductionDb: 0, limiterGainReductionDb: 0, nonFiniteInputs: 0, resets: 0 };
+  const meters = { deEsserGainReductionDb: 0, compressorGainReductionDb: 0, limiterGainReductionDb: 0, nonFiniteInputs: 0, resets: 0 };
   let clock = 0; // samples processed so far: EQ ramp steps fall on the same samples for any block size
 
   function applyParams(next, immediate) {
@@ -239,7 +243,11 @@ export function createChain(initialParams, sampleRate, channelCount) {
       clearSpace(sp);
       Object.assign(sp, { wet: sp.target.wet, damping: sp.target.damping, decay: sp.target.decay, delay: sp.target.delay });
     }
-    for (const name of ['eq', 'compressor', 'space', 'limiter']) {
+    // After full bypass the de-esser starts from silence at its new settings.
+    const deEsserIdle = mix.deEsser === 0 && mix.listen === 0;
+    if (deEsserIdle) deEsser.reset();
+    deEsser.set(params.deEsser, immediate || deEsserIdle);
+    for (const name of ['eq', 'deEsser', 'compressor', 'space', 'limiter']) {
       mixTarget[name] = params[name].enabled ? 1 : 0;
       if (immediate) mix[name] = mixTarget[name];
     }
@@ -254,6 +262,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
   function clearAll() {
     eqBands = eqBands.map((_, c) => eqBandsFor(c).map(band => bandState(band, sampleRate)));
     clearSpace(sp);
+    deEsser.reset();
     comp.gainDb = comp.slowDb = comp.reductionDb = 0;
     comp.envelope = 0;
     for (const state of comp.sidechain) state.s1 = state.s2 = 0;
@@ -279,7 +288,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
 
   // Processes `frames` samples from inputs[c] into outputs[c] (Float32Array or Float64Array).
   function process(inputs, outputs, frames) {
-    let compressorPeak = 0, limiterPeak = 0;
+    let deEsserPeak = 0, compressorPeak = 0, limiterPeak = 0;
     for (let n = 0; n < frames; n++, clock++) {
       // ---- input guard ----
       let l = inputs[0] ? inputs[0][n] : 0;
@@ -312,6 +321,21 @@ export function createChain(initialParams, sampleRate, channelCount) {
         }
         l = mix.eq === 1 ? el : l + (el - l) * mix.eq;
         r = mix.eq === 1 ? er : r + (er - r) * mix.eq;
+      }
+
+      // ---- de-esser (skipped while off, so bypass is exact) ----
+      moveMix('deEsser');
+      moveMix('listen');
+      let heardL = 0, heardR = 0;
+      if (mix.deEsser > 0 || mix.listen > 0) {
+        deEsser.process(l, r);
+        heardL = deEsser.band[0];
+        heardR = deEsser.band[1];
+        if (mix.deEsser > 0) {
+          l += (deEsser.out[0] - l) * mix.deEsser;
+          if (channelCount === 2) r += (deEsser.out[1] - r) * mix.deEsser;
+          if (-deEsser.gainDb > deEsserPeak) deEsserPeak = -deEsser.gainDb;
+        }
       }
 
       // ---- compressor (feed-forward, stereo-linked detector) ----
@@ -425,6 +449,12 @@ export function createChain(initialParams, sampleRate, channelCount) {
         r = channelCount === 2 ? (mix.space === 1 ? sr : r + (sr - r) * mix.space) : r;
       }
 
+      // ---- the de-esser's band alone, while listening to it; the limiter still holds its ceiling ----
+      if (mix.listen > 0) {
+        l += (heardL - l) * mix.listen;
+        r += (heardR - r) * mix.listen;
+      }
+
       // ---- limiter (true-peak look-ahead; its delay applies even when bypassed) ----
       moveMix('limiter');
       lim.ceiling = follow(lim.ceiling, lim.target.ceiling);
@@ -485,6 +515,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
       outputs[0][n] = outL;
       if (channelCount === 2) outputs[1][n] = outR;
     }
+    meters.deEsserGainReductionDb = deEsserPeak;
     meters.compressorGainReductionDb = compressorPeak;
     meters.limiterGainReductionDb = limiterPeak;
     // Guard: a state that is no longer finite (it should never happen) resets the chain.
@@ -492,7 +523,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
       if (Math.abs(state.s1) < TINY) state.s1 = 0;
       if (Math.abs(state.s2) < TINY) state.s2 = 0;
     }
-    let healthy = Number.isFinite(comp.gainDb) && Number.isFinite(comp.slowDb) && comp.sidechain.every(state => Number.isFinite(state.s1) && Number.isFinite(state.s2)) && Number.isFinite(lim.envelope) && Number.isFinite(lim.boxSum);
+    let healthy = deEsser.settle() && Number.isFinite(comp.gainDb) && Number.isFinite(comp.slowDb) && comp.sidechain.every(state => Number.isFinite(state.s1) && Number.isFinite(state.s2)) && Number.isFinite(lim.envelope) && Number.isFinite(lim.boxSum);
     for (let i = 0; i < LINES; i++) {
       if (!Number.isFinite(sp.lowpass[i])) healthy = false;
       if (Math.abs(sp.lowpass[i]) < TINY) sp.lowpass[i] = 0;
@@ -514,6 +545,10 @@ export function createChain(initialParams, sampleRate, channelCount) {
     channelCount,
     process,
     setParams: next => applyParams(next, false),
+    setListen(on) {
+      if (on && mix.deEsser === 0 && mix.listen === 0) deEsser.reset();
+      mixTarget.listen = on ? 1 : 0;
+    },
     // Clears all filter, reverb and delay states at once (unload / replacement, LAS-64): the source
     // has already stopped, so no stale reverb tail or limiter delay is heard afterwards.
     reset() { clearAll(); },
@@ -536,7 +571,7 @@ export function renderChain(params, inputs, sampleRate, { blockSize = 128, onPro
   const outputs = inputs.map(() => new Float32Array(length));
   const inBlock = inputs.map(() => new Float32Array(blockSize));
   const outBlock = inputs.map(() => new Float32Array(blockSize));
-  let maxCompressor = 0, maxLimiter = 0;
+  let maxDeEsser = 0, maxCompressor = 0, maxLimiter = 0;
   const total = length + chain.latency;
   for (let start = 0; start < total; start += blockSize) {
     const count = Math.min(blockSize, total - start);
@@ -546,6 +581,7 @@ export function renderChain(params, inputs, sampleRate, { blockSize = 128, onPro
     }
     chain.process(inBlock, outBlock, count);
     if (onProgress && (start / blockSize) % 64 === 0) onProgress(Math.min(1, start / total));
+    maxDeEsser = Math.max(maxDeEsser, chain.meters.deEsserGainReductionDb);
     maxCompressor = Math.max(maxCompressor, chain.meters.compressorGainReductionDb);
     maxLimiter = Math.max(maxLimiter, chain.meters.limiterGainReductionDb);
     for (let i = 0; i < count; i++) {
@@ -557,6 +593,6 @@ export function renderChain(params, inputs, sampleRate, { blockSize = 128, onPro
     channels: outputs,
     latency: chain.latency,
     warnings: chain.warnings,
-    meters: { maxCompressorGainReductionDb: maxCompressor, maxLimiterGainReductionDb: maxLimiter, nonFiniteInputs: chain.meters.nonFiniteInputs, resets: chain.meters.resets },
+    meters: { maxDeEsserGainReductionDb: maxDeEsser, maxCompressorGainReductionDb: maxCompressor, maxLimiterGainReductionDb: maxLimiter, nonFiniteInputs: chain.meters.nonFiniteInputs, resets: chain.meters.resets },
   };
 }

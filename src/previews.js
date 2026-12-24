@@ -18,10 +18,24 @@ export function limiterOutputDb(inputDb, { inputGain, ceiling }) {
   return Math.min(inputDb + inputGain, ceiling);
 }
 
+// De-esser: gain (dB) of the signal at a frequency while the full range is taken, from the formula of
+// its band-pass in src/dsp/de-esser.js. Split turns down the band, Wideband everything.
+export function deEsserGainDb(frequency, { mode, detectHz, detectQ, rangeDb }, sampleRate = 48000) {
+  if (mode === 'wideband') return -rangeDb;
+  const cut = 1 - 10 ** (-rangeDb / 20);
+  // The digital filter's own frequency axis, so the curve is the transfer function and not an ideal.
+  const axis = hz => Math.tan((Math.PI * Math.min(hz, 0.499 * sampleRate)) / sampleRate);
+  const ratio = axis(frequency) / axis(detectHz);
+  const x = detectQ * (ratio - 1 / ratio);
+  // 1 − cut · 1/(1 + jx)
+  const re = 1 - cut / (1 + x * x), im = (cut * x) / (1 + x * x);
+  return 10 * Math.log10(re * re + im * im);
+}
+
 // Which modules differ from the shipped defaults (shown as "edited" on the cards).
 export function changedModules(params) {
   const defaults = defaultChain();
   const changed = {};
-  for (const name of ['eq', 'compressor', 'space', 'limiter']) changed[name] = JSON.stringify(params[name]) !== JSON.stringify(defaults[name]);
+  for (const name of ['eq', 'deEsser', 'compressor', 'space', 'limiter']) changed[name] = JSON.stringify(params[name]) !== JSON.stringify(defaults[name]);
   return changed;
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BOUNDS } from './dsp/chain-params.js';
-import { compressorOutputDb, limiterOutputDb } from './previews.js';
+import { compressorOutputDb, deEsserGainDb, limiterOutputDb } from './previews.js';
 
 // Configured-state previews (LAS-63, LAS-64). Each graph is computed from the settings only, so it
 // is shown and updated while stopped, paused or playing, and it never pretends to be measured audio.
@@ -106,6 +106,24 @@ export function DynamicsThumbnail({ compressor, large = false }) {
       curve={input => (compressor.enabled ? compressorOutputDb(input, settings) : input)}
       markers={[{ key: 'threshold', x: threshold }, ...(knee > 0 ? [{ key: 'knee-low', x: threshold - knee / 2 }, { key: 'knee-high', x: threshold + knee / 2 }] : [])]}
       labels={[{ text: `threshold ${threshold.toFixed(1)} dB · ${ratio.toFixed(1)}:1 · knee ${knee.toFixed(1)} dB${makeup ? ` · makeup ${makeup > 0 ? '+' : ''}${makeup.toFixed(1)} dB` : ''}`, x: -58, y: -6 }]} />
+  );
+}
+
+// De-esser: the gain over frequency (1 to 20 kHz) while the whole range is taken, 0 to −24 dB downwards.
+export function DeEsserThumbnail({ deEsser, sampleRate, large = false }) {
+  const [detectHz, detectQ, rangeDb] = useEased([deEsser.detectHz, deEsser.detectQ, deEsser.rangeDb]);
+  const width = large ? 320 : W, height = large ? 220 : H;
+  const x = frequency => (Math.log(frequency / 1000) / Math.log(20)) * width;
+  const y = gain => 10 + (-gain / 24) * (height - 20);
+  const settings = { mode: deEsser.mode, detectHz, detectQ, rangeDb };
+  const path = Array.from({ length: 97 }, (_, i) => 1000 * 20 ** (i / 96))
+    .map((frequency, i) => `${i ? 'L' : 'M'}${x(frequency).toFixed(1)},${y(deEsser.enabled ? deEsserGainDb(frequency, settings, sampleRate ?? undefined) : 0).toFixed(1)}`).join('');
+  return (
+    <svg className={`deesser-thumbnail${deEsser.enabled ? '' : ' is-bypassed'}`} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" preserveAspectRatio="none">
+      <line className="preview-unity" x1={0} x2={width} y1={y(0)} y2={y(0)} />
+      <line className="preview-marker" x1={x(detectHz)} x2={x(detectHz)} y1={0} y2={height} />
+      <path className="preview-line" d={path} />
+    </svg>
   );
 }
 

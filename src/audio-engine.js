@@ -40,6 +40,7 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
   let output = null;
   let chainParams = defaultChain();
   let listening = 'processed';
+  let deEsserListen = false; // the processed path plays only the band the de-esser listens to (#56)
   let match = { processedDb: 0, originalDb: 0 };
   // Suggestion A/B trim (LAS-120): dB ≤ 0 on the processed path, on top of loudness matching. It is
   // kept apart from `match` so Match loudness and a suggestion comparison never overwrite each other.
@@ -169,6 +170,7 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
       if (!stage || stage.channelCount !== channels) {
         try {
           stage = await createOutput(context, channels, chainParams, monitor.input);
+          if (deEsserListen) stage.listenDeEsser(true);
         } catch {
           if (load !== latestLoad) throw superseded();
           throw new Error('Audio processing could not start. Reload the page and try again.');
@@ -272,6 +274,13 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
       if (stemOutput) await stemOutput.setParams(params);
       return output ? output.setParams(params) : [];
     },
+    // Listening to the de-esser's band, on or off. Playback only: exports render from the settings, and
+    // this is not one of them.
+    listenDeEsser(on) {
+      deEsserListen = on;
+      output?.listenDeEsser(on);
+      stemOutput?.listenDeEsser(on);
+    },
     // A/B: 'processed' or 'original'. The same source keeps playing; only the audible path changes.
     listen(next) {
       listening = next;
@@ -347,6 +356,7 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
       if (!stemOutput) {
         try {
           stemOutput = await createOutput(context, 2, chainParams, monitor.input, { protectPeaks: true });
+          if (deEsserListen) stemOutput.listenDeEsser(true);
         } catch {
           throw new Error('Audio processing could not start. Reload the page and try again.');
         }

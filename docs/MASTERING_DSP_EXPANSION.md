@@ -89,7 +89,7 @@ Each row is intended to be its own issue and PR. Nothing below is created yet (s
 | 3 | Docs drift fix (`SCRUM-6_AUDIT.md`, `DSP_SPEC.md`) | 0 | **Done** |
 | 4 | **Monitoring bus**: live GR history, momentary/short-term LUFS, TP, correlation | 1 | **Done** (item 5): `src/dsp/live-meters.js` in the chain worklet, shown in the compressor and limiter editors; compared with the offline analysis in `tests/unit/live-meters.test.js`. No audio change |
 | 5 | Compressor sidechain HP + modes | 1, 4 | **Done** (item 4): chain schema v3, described and measured in [COMPRESSOR_MODES.md](audio-engineering/COMPRESSOR_MODES.md) |
-| 6 | De-esser | 1, 4 | P1 (item 3) |
+| 6 | De-esser | 1, 4 | **Done** (item 3): chain schema v4, described and measured in [DE_ESSER.md](audio-engineering/DE_ESSER.md). `listen` is not a setting but a switch of the live node, so no file or export can carry it |
 | 7 | Dynamic EQ | 1, 4, 6 detector reuse | P1 (item 1) |
 | 8 | Tone EQ | 1 | P1 (item 2) |
 | 9 | Skin separation (tokens + skin switch, no DSP) | independent; before more UI-heavy slices | UI |

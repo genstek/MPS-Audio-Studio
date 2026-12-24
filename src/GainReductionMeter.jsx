@@ -8,7 +8,7 @@ const RANGE_DB = 24;
 export function GainReductionMeter({ engine, which, label, active, compact = false }) {
   const [reduction, setReduction] = useState(0);
   useEffect(() => {
-    const key = which === 'compressor' ? 'compressorGainReductionDb' : 'limiterGainReductionDb';
+    const key = `${which}GainReductionDb`;
     let timer;
     const stop = engine.current?.onMeters(meters => {
       setReduction(meters[key]);

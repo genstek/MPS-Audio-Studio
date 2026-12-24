@@ -36,7 +36,7 @@ describe('LAS-27 chain settings schema', () => {
     const text = serializeChain(params);
     expect(parseChain(text)).toEqual(params);
     expect(serializeChain(parseChain(text))).toBe(text); // stable text
-    expect(JSON.parse(text)).toMatchObject({ schema: 'mps-chain', version: 3, order: ['eq', 'compressor', 'space', 'limiter'], space: { enabled: false } });
+    expect(JSON.parse(text)).toMatchObject({ schema: 'mps-chain', version: 4, order: ['eq', 'deEsser', 'compressor', 'space', 'limiter'], space: { enabled: false } });
   });
 
   test('every band keeps its own frequency, gain, Q and type in the serialised text', () => {

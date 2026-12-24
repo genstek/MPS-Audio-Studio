@@ -12,7 +12,8 @@ import { BANDS, THRESHOLDS } from '../dsp/timeline-analysis.js';
 // Ordered: the first intent whose keywords match wins. English and Russian keywords.
 const INTENTS = [
   { id: 'providers', words: ['openai', 'chatgpt', 'gpt', 'claude', 'anthropic', 'gemini', 'grok', 'provider', 'model', 'llm', 'api key', 'нейросет', 'модел'] },
-  { id: 'unsupported', words: ['de-ess', 'deess', 'de ess', 'sibilan', 'dynamic eq', 'multiband', 'multi-band', 'automation', 'automate', 'деэссер', 'сибилян', 'динамическ', 'мультиполос', 'автоматизац'] },
+  { id: 'de-esser', words: ['de-ess', 'deess', 'de ess', 'sibilan', 'деэссер', 'сибилян'] },
+  { id: 'unsupported', words: ['dynamic eq', 'multiband', 'multi-band', 'automation', 'automate', 'динамическ', 'мультиполос', 'автоматизац'] },
   { id: 'sample-rate', words: ['sample rate', 'samplerate', 'upsampl', 'resampl', '96k', '96 k', '48k', '44.1', '88.2', 'khz', 'bit depth', '24-bit', '24 bit', 'дискретизац', 'частота дискрет', 'апсемпл', 'бит'] },
   { id: 'stereo', words: ['stereo', 'width', 'wide', 'widen', 'narrow', 'mono', 'correlation', 'phase', 'pan', 'side', 'стерео', 'ширин', 'шире', 'моно', 'фаз', 'панорам', 'корреляц'] },
   { id: 'peaks', words: ['peak', 'clip', 'headroom', 'true peak', 'dbtp', 'ceiling', 'distort', 'пик', 'клип', 'перегруз', 'запас'] },
@@ -236,9 +237,15 @@ const handlers = {
     }, context);
   },
 
+  'de-esser'(context) {
+    return reply('de-esser', 'The master chain has a de-esser: open it with Mixer → Edit de-esser. Listen to the detector there to find the frequency, then lower the threshold until the meter moves on S sounds only. I cannot measure sibilance or set it for you.', {
+      evidence: [{ kind: 'capability', label: CAPABILITIES['de-esser'].label, value: CAPABILITIES['de-esser'].where }],
+    }, context);
+  },
+
   unsupported(context) {
-    const ids = ['de-esser', 'dynamic-eq', 'multiband', 'automation'];
-    return reply('unsupported', 'That processor is not implemented in MPS yet, so I cannot offer it or pretend to apply it. Today the master chain has EQ, compressor, Space and limiter; per-stem width is in the Stems mixer.', {
+    const ids = ['dynamic-eq', 'multiband', 'automation'];
+    return reply('unsupported', 'That processor is not implemented in MPS yet, so I cannot offer it or pretend to apply it. Today the master chain has EQ, de-esser, compressor, Space and limiter; per-stem width is in the Stems mixer.', {
       unsupported: ids.map(unsupportedItem),
       evidence: ['master-eq', 'master-compressor'].map(id => ({ kind: 'capability', label: CAPABILITIES[id].label, value: CAPABILITIES[id].where })),
     }, context);

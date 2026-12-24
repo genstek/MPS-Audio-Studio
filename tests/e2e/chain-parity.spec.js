@@ -20,6 +20,7 @@ async function renderBothWays(page, { channels, sampleRate, seconds, settings })
     if (params.COMPRESSOR_MODES.includes(settings)) {
       chainParams = params.validateChain({ ...chainParams, compressor: { ...chainParams.compressor, enabled: true, threshold: -30, ratio: 4, attack: 5, release: 80, mode: settings, sidechainHpHz: 150 } });
     }
+    if (params.DE_ESSER_MODES.includes(settings)) chainParams = params.validateChain({ ...chainParams, deEsser: { ...chainParams.deEsser, enabled: true, mode: settings, thresholdDb: -40, rangeDb: 12 } });
     const frames = Math.round(seconds * sampleRate);
     const input = [Float32Array.from(noise({ seconds, rate: sampleRate, amplitude: 0.6, seed: 5 })), Float32Array.from(sine({ frequency: 220, dbfs: -6, seconds, rate: sampleRate }))].slice(0, channels);
     const offline = renderChain(chainParams, input, sampleRate);
@@ -42,7 +43,7 @@ async function renderBothWays(page, { channels, sampleRate, seconds, settings })
         peak = Math.max(peak, Math.abs(offline.channels[c][n]));
       }
     }
-    return { latency: chain.latency, offlineLatency: offline.latency, largest, peak, renderMs, warnings: chain.warnings, limited: offline.meters.maxLimiterGainReductionDb, compressed: offline.meters.maxCompressorGainReductionDb };
+    return { latency: chain.latency, offlineLatency: offline.latency, largest, peak, renderMs, warnings: chain.warnings, limited: offline.meters.maxLimiterGainReductionDb, compressed: offline.meters.maxCompressorGainReductionDb, deEssed: offline.meters.maxDeEsserGainReductionDb };
   }, { channels, sampleRate, seconds, settings });
 }
 
@@ -64,6 +65,16 @@ for (const [mode, channels, sampleRate] of [['transparent', 2, 48000], ['opto', 
     await page.goto('/');
     const result = await renderBothWays(page, { channels, sampleRate, seconds: 2, settings: mode });
     expect(result.compressed).toBeGreaterThan(3); // it was working
+    expect(result.largest).toBeLessThanOrEqual(1e-6);
+  });
+}
+
+for (const [mode, channels, sampleRate] of [['split', 2, 44100], ['wideband', 2, 48000], ['split', 1, 96000]]) {
+  test(`#56: the de-esser (${mode}) sounds the same live and offline (${channels} ch, ${sampleRate} Hz)`, async ({ page }) => {
+    await page.goto('/');
+    const result = await renderBothWays(page, { channels, sampleRate, seconds: 2, settings: mode });
+    expect(result.deEssed).toBeGreaterThan(3); // it was working
+    expect(result.latency).toBe(result.offlineLatency);
     expect(result.largest).toBeLessThanOrEqual(1e-6);
   });
 }

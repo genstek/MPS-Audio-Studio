@@ -45,6 +45,8 @@ export async function createChainNode(context, params, channelCount) {
         node.port.postMessage({ type: 'params', id, params: next });
       });
     },
+    // Plays only the band the de-esser listens to. Live only: it is no part of the settings.
+    listenDeEsser(on) { node.port.postMessage({ type: 'listen', on }); },
     onMeters(listener) {
       onMeters = listener ?? (() => {});
       node.port.postMessage({ type: 'meters', enabled: Boolean(listener) });

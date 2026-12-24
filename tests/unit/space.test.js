@@ -36,8 +36,8 @@ function lowBandRt60(response, rate) {
 }
 
 describe('LAS-64 Space settings', () => {
-  test('schema v2 puts Space before the limiter; defaults are off; presets are valid', () => {
-    expect(CHAIN_ORDER).toEqual(['eq', 'compressor', 'space', 'limiter']);
+  test('Space comes right before the limiter; defaults are off; presets are valid', () => {
+    expect(CHAIN_ORDER.slice(-2)).toEqual(['space', 'limiter']);
     expect(defaultChain().space).toEqual({ enabled: false, mix: 20, preDelay: 20, decay: 1.8, damping: 40 });
     for (const preset of Object.values(SPACE_PRESETS)) expect(() => only({ enabled: true, ...preset })).not.toThrow();
     const text = serializeChain(only({ enabled: true, ...SPACE_PRESETS.Hall }));
