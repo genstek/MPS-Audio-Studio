@@ -188,7 +188,7 @@ test('LAS-68: one Master Level for the stem mix too, also reachable inside the s
     { name: 'left.wav', mimeType: 'audio/wav', buffer: stereoTone({ right: false }) },
     { name: 'right.wav', mimeType: 'audio/wav', buffer: stereoTone({ left: false }) },
   ]);
-  await expect(dialog.getByRole('status')).toHaveText(/^2 stems/);
+  await expect(dialog.getByRole('status')).toHaveText(/^2 of 24 stems/);
   const stemFader = dialog.getByRole('slider', { name: 'Master level' });
   await stemFader.fill('-6');
   await dialog.getByRole('button', { name: 'Play', exact: true }).click();
