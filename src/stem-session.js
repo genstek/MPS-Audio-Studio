@@ -185,6 +185,13 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
     ...Object.values(stem.sends).filter(Boolean).flatMap(({ send, processor, wet }) => [send, processor.node, wet]),
   ].filter(Boolean);
 
+  // Takes a stem out of the graph for good and ends its processors.
+  function release(stem) {
+    for (const node of nodesOf(stem)) node.disconnect();
+    stem.chain?.dispose();
+    for (const nodes of Object.values(stem.sends)) nodes?.processor.dispose();
+  }
+
   // A patch of a send's settings. Refuses values outside the bounds and leaves the stem as it was. The
   // nodes are made when it is first switched on, so the promise resolves once it is heard.
   async function setSend(id, kind, patch) {
@@ -197,7 +204,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
         const settings = stem[kind];
         stem.starting[kind] ??= create[kind](context, settings).then(processor => ({ processor, sent: settings }));
         const { processor, sent } = await stem.starting[kind];
-        if (!stems.includes(stem)) { processor.node.disconnect(); return; }
+        if (!stems.includes(stem)) { processor.dispose(); return; }
         stem.sends[kind] ??= { processor, sent, connected: false, send: new GainNode(context, { gain: stem[kind][amount] }), wet: new GainNode(context, { gain: levelOf(stem, kind) }) };
       } catch {
         stem.starting[kind] = null;
@@ -347,7 +354,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
       stopSources();
       if (elevation?.stem === stems[index]) endElevation();
       const [stem] = stems.splice(index, 1);
-      for (const node of nodesOf(stem)) node.disconnect();
+      release(stem);
       position = Math.min(at, duration());
       updateGates();
       if (wasPlaying && stems.length) startSources(position);
@@ -548,7 +555,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
     dispose() {
       stopSources();
       endElevation();
-      for (const stem of stems) for (const node of nodesOf(stem)) node.disconnect();
+      stems.forEach(release);
       stems.length = 0;
       bus.disconnect();
     },

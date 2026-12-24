@@ -51,5 +51,10 @@ export async function createChainNode(context, params, channelCount) {
     },
     // Clears all states (no stale reverb tail after unload or replacement, LAS-64).
     reset() { node.port.postMessage({ type: 'reset' }); },
+    // For good: disconnecting alone would leave the processor computing silence for as long as the page is open.
+    dispose() {
+      node.disconnect();
+      node.port.postMessage({ type: 'stop' });
+    },
   };
 }

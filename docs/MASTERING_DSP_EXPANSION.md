@@ -31,11 +31,11 @@ No P0 blocker was confirmed in this run. The audit below separates what is **cov
 
 | Gate item | Existing coverage | Gap / to verify |
 |---|---|---|
-| Import / playback | `import-valid-wav`, `import-lifecycle`, `import-errors`, `playback`, `player`, `transport-position`, `pause-toggle`, `unload-track` specs | Repeated load/unload ×N and seek/stop under parameter change as one soak test |
+| Import / playback | `import-valid-wav`, `import-lifecycle`, `import-errors`, `playback`, `player`, `transport-position`, `pause-toggle`, `unload-track`, `engine-soak.spec.js` | — (the soak found that removed audio processors kept running; fixed with it) |
 | Project save/reopen | `tests/unit/project.test.js`, `project.spec.js`, `recovery.spec.js` | Fixture projects from each schema version once new processors land |
 | Bypass | `chain.test.js`, `dsp-regression` | Per-new-processor unity ±0.1 dB test (DSP_SPEC target) |
 | Source-vs-processed A/B | `compare.spec.js`, `CompareDialog` | — |
-| Independent Undo/Redo | e2e coverage not located in this audit | **Unverified** — locate or add a test before any editor work |
+| Independent Undo/Redo | `las175-undo-isolation.spec.js` (all five layouts), `las175-eq-isolation.test.js`, `undo-modules.test.js`: one history for the chain, each step changes one module only | — |
 | Reference match | `reference-comparison.test.js`, `proposal.test.js`, `references.spec.js` | — |
 | WAV export | `wav-encode.test.js`, `chain-parity.spec.js`, `stem-render.test.js` | Exported-sample verification against an independent analyzer (`crosscheck:analysis` exists; run in CI?) |
 | Sample rates 44.1/48/96 kHz | `dsp-regression`: every fixture × preset at all three rates; the unit suite runs 44.1 kHz and two fixtures at 96 kHz | — |
@@ -85,7 +85,7 @@ Each row is intended to be its own issue and PR. Nothing below is created yet (s
 |---|---|---|---|
 | 0 | This document | — | now |
 | 1 | Shared DSP fixture harness: synthetic copyright-free signals (sines, sweeps, noise with fixed seed, impulses, clipped/NaN buffers) at 44.1/48/96 kHz; helper assertions (magnitude response, gain-reduction, null test, finite output) | 0 | **Done**: the LAS-29 harness (`tests/fixtures`, `tests/harness`, `npm run dsp:regression`) now covers 96 kHz too. New modules add their own assertions |
-| 2 | Gate-0 gaps: Undo/Redo independence test, load/unload/seek/param-change soak | 1 | P0 |
+| 2 | Gate-0 gaps: Undo/Redo independence test, load/unload/seek/param-change soak | 1 | **Done**: Undo/Redo was already covered (LAS-175); the soak is `tests/e2e/engine-soak.spec.js` |
 | 3 | Docs drift fix (`SCRUM-6_AUDIT.md`, `DSP_SPEC.md`) | 0 | P0 docs |
 | 4 | **Monitoring bus**: live GR history, momentary/short-term LUFS, TP, correlation | 1 | **Done** (item 5): `src/dsp/live-meters.js` in the chain worklet, shown in the compressor and limiter editors; compared with the offline analysis in `tests/unit/live-meters.test.js`. No audio change |
 | 5 | Compressor sidechain HP + modes | 1, 4 | P1 (item 4) |
