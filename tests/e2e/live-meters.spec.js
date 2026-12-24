@@ -46,3 +46,20 @@ test('the limiter editor shows the same readings and a phone has no sideways scr
   await expect(reading(window, 'True peak')).toHaveText('—');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
+
+test('removing the track with the editor open clears the readings and the history', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Import WAV').setInputFiles({ name: 'tone.wav', mimeType: 'audio/wav', buffer: makeWav({ seconds: 20, channels: 2, frequency: 1000, dbfs: -3 }) });
+  await expect(page.getByRole('region', { name: 'Transport', exact: true }).getByRole('status')).toHaveText('Ready');
+  const window = await openEditor(page, 'dynamics', 'Dynamics');
+  await window.getByLabel('Compressor on', { exact: true }).check();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(reading(window, 'Momentary (0.4 s)')).toContainText('LUFS');
+  const history = window.getByRole('img', { name: /^Gain reduction in the last 10 seconds/ });
+  await expect.poll(() => history.locator('rect').count()).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Remove track' }).first().click();
+  for (const name of ['Momentary (0.4 s)', 'True peak', 'Correlation L/R']) await expect(reading(window, name)).toHaveText('—');
+  await page.waitForTimeout(700);
+  await expect(reading(window, 'Momentary (0.4 s)')).toHaveText('—');
+  await expect(history.locator('rect')).toHaveCount(0);
+});
