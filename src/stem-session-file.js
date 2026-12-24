@@ -16,7 +16,8 @@ export class StemSessionFileError extends Error {}
 // WAV stay apart, whatever order they are loaded in. Files saved before it existed have none (null).
 export const cleanTrackId = value => (typeof value === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(value) ? value : null);
 
-// Puts saved strip settings on a loaded stem: the one recall path for projects and session files.
+// Puts saved strip settings on a loaded stem: the one recall path for projects and session files. A delay
+// or depth that cannot start stays off and everything else is restored; the reasons are returned.
 export async function applyStrip(session, id, entry) {
   if (entry.trackId) session.setTrackId(id, entry.trackId);
   session.setOffset(id, entry.offset);
@@ -24,11 +25,14 @@ export async function applyStrip(session, id, entry) {
   session.setPan(id, entry.pan);
   session.setWidth(id, entry.width);
   session.setAutomation(id, entry.automation);
-  await session.setDelay(id, entry.delay);
-  await session.setDepth(id, entry.depth);
+  const problems = [];
+  for (const [set, settings] of [['setDelay', entry.delay], ['setDepth', entry.depth]]) {
+    try { await session[set](id, settings); } catch (failure) { problems.push(failure.message); }
+  }
   session.setMute(id, entry.mute);
   session.setSolo(id, entry.solo);
   await session.setChain(id, entry.chain, entry.chainLabel);
+  return problems;
 }
 
 const STRIP_FIELDS = ['offset', 'gainDb', 'pan'];

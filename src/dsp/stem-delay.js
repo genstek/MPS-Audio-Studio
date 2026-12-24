@@ -52,7 +52,10 @@ export function createStemDelay(initial, sampleRate) {
   const step = 1 / Math.max(1, Math.round(SWITCH_SECONDS * sampleRate));
   let write = 0, frames, feedback, pingpong, first, lowCut, highCut;
   let level = 1, waiting = null; // fading out for settings that wait, then in again
-  let still = size; // frames in a row without input or stored sound; at `size` the lines are empty
+  // Frames in a row without input or stored sound. At `size` the lines are empty; the filters ring a little
+  // longer, and at `idle` there is nothing left to compute.
+  const idle = size + Math.ceil(RING_SECONDS * sampleRate);
+  let still = idle;
 
   function apply(settings) {
     frames = [settings.leftMs, settings.rightMs].map(ms => Math.max(1, Math.round((ms / 1000) * sampleRate)));
@@ -83,7 +86,7 @@ export function createStemDelay(initial, sampleRate) {
     reset() {
       for (const line of lines) line.fill(0);
       for (const z of filters) z.fill(0);
-      still = size;
+      still = idle;
     },
     // left, right: input (after the send); outLeft, outRight: the echoes only, without the wet level.
     process(left, right, outLeft, outRight, count) {
@@ -95,7 +98,7 @@ export function createStemDelay(initial, sampleRate) {
         } else if (level < 1) level = Math.min(1, level + step);
         const inLeft = Number.isFinite(left[n]) ? left[n] : 0, inRight = Number.isFinite(right[n]) ? right[n] : 0;
         if (inLeft !== 0 || inRight !== 0) still = 0;
-        if (still >= size) { outLeft[n] = 0; outRight[n] = 0; continue; }
+        if (still >= idle) { outLeft[n] = 0; outRight[n] = 0; continue; }
         const echoLeft = lineLeft[(write - frames[0] + size) % size], echoRight = lineRight[(write - frames[1] + size) % size];
         if (pingpong) {
           const mono = (inLeft + inRight) / 2;
@@ -109,7 +112,7 @@ export function createStemDelay(initial, sampleRate) {
         write = write + 1 === size ? 0 : write + 1;
         outLeft[n] = level * filter(echoLeft, filters[0]);
         outRight[n] = level * filter(echoRight, filters[1]);
-        if (still >= size) for (const z of filters) z.fill(0);
+        if (still >= idle) for (const z of filters) z.fill(0);
       }
     },
   };

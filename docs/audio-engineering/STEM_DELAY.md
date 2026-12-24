@@ -24,8 +24,8 @@ The delay works on the whole file. If a file holds several voices, they all echo
 
 - **Mute and solo** act after the echoes are added, so a muted stem has no echoes either. The stem meter shows them.
 - **The stem's pan** places the direct sound only. The echoes have their own sides.
-- **Seek, pause, stop and a new start** fade the echoes in 10 ms and clear the delay, so nothing of the old place is heard in the new one. After the natural end they ring out.
-- **Export** gets longer by the time the echoes need to fall by 60 dB (under 50 s for every allowed setting), counted from the end of each audible stem. All files of one render have the same length. The render report says how much was added. Without a delay the length and every sample stay as before.
+- **Seek, pause, stop and a new start** fade the echoes in 10 ms and clear the delay, so nothing of the old place is heard in the new one. After the natural end they ring out, until Stop or a move of the position.
+- **Export** gets longer by the time the echoes need to fall by 60 dB (under 50 s for every allowed setting), counted from the end of each audible stem and of the Space reverb in its chain, which echoes too. All files of one render have the same length. The render report says how much was added. Without a delay the length and every sample stay as before.
 - **Changing** a time, a mode, the feedback or a filter while playing fades the delay out and in, 5 ms each. Both the output and what is stored fade, so no seam comes back with the repeats.
 - Settings are saved in project and stem-session files as `delay` per stem. Older files load with the delay off. An older studio drops the field on its next save.
 - If the delay cannot start in the browser, it stays off and the editor says so.

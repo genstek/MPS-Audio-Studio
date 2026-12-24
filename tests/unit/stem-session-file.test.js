@@ -4,7 +4,7 @@ import { defaultAutomation } from '../../src/dsp/stem-automation.js';
 import { DEFAULT_DELAY } from '../../src/dsp/stem-delay.js';
 import { DEFAULT_DEPTH } from '../../src/dsp/stem-depth.js';
 import { bypassChain } from '../../src/dsp/stem-render.js';
-import { matchStems, parseStemSession, serializeStemSession } from '../../src/stem-session-file.js';
+import { applyStrip, matchStems, parseStemSession, serializeStemSession } from '../../src/stem-session-file.js';
 
 const sha = c => c.repeat(64);
 const stems = [
@@ -43,4 +43,13 @@ test('LAS-254: identical WAVs stay distinct and recall is one-to-one', () => {
   const { matched, missing } = matchStems(saved, loaded);
   expect(matched.map(m => [m.loadedId, m.saved.offset])).toEqual([[1, 0], [2, 1]]);
   expect(missing).toEqual(['vox.wav']);
+});
+
+test('a delay or depth that cannot start does not stop the rest of the strip from being restored', async () => {
+  const done = [];
+  const session = Object.fromEntries(['setTrackId', 'setOffset', 'setGain', 'setPan', 'setWidth', 'setAutomation', 'setMute', 'setSolo', 'setChain'].map(name => [name, () => { done.push(name); }]));
+  session.setDelay = async () => { throw new Error('The delay stays off.'); };
+  session.setDepth = async () => { throw new Error('The depth stays off.'); };
+  expect(await applyStrip(session, 1, { trackId: 'a' })).toEqual(['The delay stays off.', 'The depth stays off.']);
+  expect(done).toEqual(expect.arrayContaining(['setMute', 'setSolo', 'setChain']));
 });

@@ -131,6 +131,7 @@ test('LAS-260: depth makes its own node; the matched comparison mutes the reflec
     const before = gains.length;
     await session.setDepth(id, { enabled: true, amount: 1, levelDb: 0, highCutHz: 1000 });
     expect(made).toHaveLength(1);
+    context.currentTime = 11; // well after the start of the depth
     const [send, wet] = gains.slice(before);
     const lift = session.compareDepth(id, true);
     expect(lift).toBeGreaterThan(0.3);
@@ -145,4 +146,73 @@ test('LAS-260: depth makes its own node; the matched comparison mutes the reflec
     await expect(session.setDepth(id, { amount: 2 })).rejects.toThrow(/amount/);
     expect(session.stems()[0].depth.amount).toBe(0.5);
   } finally { globalThis.GainNode = Gain; }
+});
+
+// The gain nodes made while `make` runs.
+async function gainsOf(make) {
+  const gains = [];
+  const Gain = globalThis.GainNode;
+  globalThis.GainNode = class extends Gain { constructor(...args) { super(...args); gains.push(this); } };
+  try { await make(); } finally { globalThis.GainNode = Gain; }
+  return gains;
+}
+const processor = () => ({ node: new Node(), cleared: 0, setSettings() {}, clear() { this.cleared += 1; } });
+
+test('Stop and a move of the position also end echoes that ring on after the natural end', async () => {
+  const made = processor();
+  const session = createStemSession({ currentTime: 10, sampleRate: 48000 }, { inputs: [new Node()] }, { createDelay: async () => made });
+  const id = session.add({ duration: 4, numberOfChannels: 1 }, { name: 'a.wav', sampleRate: 48000, channels: 1 });
+  await session.setDelay(id, { enabled: true });
+  for (const action of [() => session.stop(), () => session.seek(1)]) {
+    session.play();
+    sources.at(-1).onended();
+    const before = made.cleared;
+    action();
+    expect(made.cleared).toBe(before + 1);
+  }
+});
+
+test('when a move leaves nothing to play, the lanes of the old run stop', () => {
+  const { session, id, pan } = setup();
+  session.setAutomation(id, { pan: lane });
+  session.play();
+  pan.value = 0.4;
+  pan.calls.length = 0;
+  session.seek(4);
+  expect(session.playing()).toBe(false);
+  expect(pan.calls.map(call => call[0])).toEqual(['cancelScheduledValues', 'setValueAtTime', 'setTargetAtTime']);
+  expect(pan.calls.at(-1)[1]).toBe(0.4);
+});
+
+test('an echo level changed while echoes are being cleared is the level they come back to', async () => {
+  const context = { currentTime: 10, sampleRate: 48000 };
+  const session = createStemSession(context, { inputs: [new Node()] }, { createDelay: async () => processor() });
+  const id = session.add({ duration: 4, numberOfChannels: 1 }, { name: 'a.wav', sampleRate: 48000, channels: 1 });
+  const [, wet] = await gainsOf(() => session.setDelay(id, { enabled: true }));
+  context.currentTime = 10.01;
+  await session.setDelay(id, { wetDb: -20 });
+  expect(wet.gain.calls.at(-1)[0]).toBe('linearRampToValueAtTime');
+  expect(wet.gain.calls.at(-1)[1]).toBeCloseTo(0.1, 9);
+  context.currentTime = 11;
+  await session.setDelay(id, { wetDb: -40 });
+  expect(wet.gain.calls.at(-1).slice(0, 2)).toEqual(['setTargetAtTime', 0.01]);
+});
+
+test('comparing depth leaves the echo level of the delay as it is, and ends when the pan or its lane changes', async () => {
+  const context = { currentTime: 10, sampleRate: 8000 };
+  const session = createStemSession(context, { inputs: [new Node()] }, { createDelay: async () => processor(), createDepth: async () => processor() });
+  const samples = Float32Array.from({ length: 8000 }, (_, n) => Math.sin(n * n * 0.01) * 0.3);
+  const id = session.add({ duration: 1, length: 8000, sampleRate: 8000, numberOfChannels: 1, getChannelData: () => samples }, { name: 'a.wav', sampleRate: 8000, channels: 1 });
+  const [, wet] = await gainsOf(() => session.setDelay(id, { enabled: true, wetDb: -20 }));
+  await session.setDepth(id, { enabled: true, amount: 1, levelDb: 0 });
+  context.currentTime = 11;
+  const lift = 10 ** (session.compareDepth(id, true) / 20);
+  expect(lift).not.toBeCloseTo(1, 2);
+  expect(wet.gain.calls.at(-1)[1] * lift).toBeCloseTo(0.1, 9);
+  session.setPan(id, 0.5);
+  expect(session.stems()[0].comparedDb).toBeNull();
+  expect(wet.gain.calls.at(-1)[1]).toBeCloseTo(0.1, 9);
+  session.compareDepth(id, true);
+  session.setAutomation(id, { pan: lane });
+  expect(session.stems()[0].comparedDb).toBeNull();
 });

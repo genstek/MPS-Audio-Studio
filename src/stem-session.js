@@ -113,8 +113,20 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
     return [[stem.widthNodes.high.gain, Math.min(0, value - 1)], [stem.widthNodes.low.gain, Math.max(0, value - 1)]];
   }
 
-  // The level behind a send. While depth is compared with the dry stem its reflections are silent.
-  const levelOf = (stem, kind) => (kind === 'depth' && stem.matched ? 0 : SENDS[kind].gain(stem[kind]));
+  // The level behind a send. While depth is compared with the dry stem its reflections are silent, and
+  // the echoes of its delay stay as loud as they were: the gate that lifts the stem comes after them.
+  function levelOf(stem, kind) {
+    if (kind === 'depth' && stem.matched) return 0;
+    return SENDS[kind].gain(stem[kind]) / (stem.matched?.gain ?? 1);
+  }
+  // Moves the level behind a send to its setting. While echoes are being cleared, their return to the old
+  // level is already scheduled, so the clearing starts again with the new one.
+  function updateLevel(stem, kind) {
+    const nodes = stem.sends[kind];
+    if (!nodes) return;
+    if (context.currentTime < nodes.clearedAt) clearEchoes(stem, [kind]);
+    else nodes.wet.gain.setTargetAtTime(levelOf(stem, kind), context.currentTime, GATE_RAMP_SECONDS / 3);
+  }
 
   // Echoes of what was playing are not carried into another place (LAS-259): a short fade, then the
   // processors forget them. Done before a new run is heard (the start lead is longer).
@@ -129,7 +141,8 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
       wet.gain.linearRampToValueAtTime(0, now + GATE_RAMP_SECONDS);
       processor.clear(now + GATE_RAMP_SECONDS);
       wet.gain.setValueAtTime(0, now + 2 * GATE_RAMP_SECONDS);
-      wet.gain.linearRampToValueAtTime(levelOf(stem, kind), now + 3 * GATE_RAMP_SECONDS);
+      stem.sends[kind].clearedAt = now + 3 * GATE_RAMP_SECONDS;
+      wet.gain.linearRampToValueAtTime(levelOf(stem, kind), stem.sends[kind].clearedAt);
     }
   }
 
@@ -185,7 +198,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
         stem.starting[kind] ??= create[kind](context, settings).then(processor => ({ processor, sent: settings }));
         const { processor, sent } = await stem.starting[kind];
         if (!stems.includes(stem)) { processor.node.disconnect(); return; }
-        stem.sends[kind] ??= { processor, sent, connected: false, send: new GainNode(context, { gain: stem[kind][amount] }), wet: new GainNode(context, { gain: levelOf(stem, kind) }) };
+        stem.sends[kind] ??= { processor, sent, connected: false, clearedAt: 0, send: new GainNode(context, { gain: stem[kind][amount] }), wet: new GainNode(context, { gain: levelOf(stem, kind) }) };
       } catch {
         stem.starting[kind] = null;
         stem[kind] = { ...stem[kind], enabled: false };
@@ -198,7 +211,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
     const shape = settings => JSON.stringify({ ...settings, enabled: null, [amount]: null, [level]: null });
     if (shape(stem[kind]) !== shape(nodes.sent)) nodes.processor.setSettings(stem[kind]);
     nodes.sent = stem[kind];
-    if (stem[kind][level] !== before[level]) nodes.wet.gain.setTargetAtTime(levelOf(stem, kind), context.currentTime, GATE_RAMP_SECONDS / 3);
+    if (stem[kind][level] !== before[level]) updateLevel(stem, kind);
     if (!laneAutomated(stem.automation, lane) && !(lane in stem.touched)) nodes.send.gain.setTargetAtTime(stem[kind][amount], context.currentTime, GATE_RAMP_SECONDS / 3);
     const starts = stem[kind].enabled && !nodes.connected;
     connectSend(stem, kind);
@@ -210,7 +223,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
     if (stem.matched === matched) return;
     stem.matched = matched;
     updateGates();
-    if (stem.sends.depth) stem.sends.depth.wet.gain.setTargetAtTime(levelOf(stem, 'depth'), context.currentTime, GATE_RAMP_SECONDS / 3);
+    for (const kind of Object.keys(SENDS)) updateLevel(stem, kind);
   }
 
   // Schedules a stem's lanes on the audio clock for the current run. The strip hears a sample one
@@ -254,9 +267,9 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
     return Math.min(duration(), Math.max(playing.from, playing.from + context.currentTime - playing.startedAt));
   }
 
+  // Also after a natural end, when only echoes are left: Stop and a move of the position end them.
   function stopSources() {
-    if (!playing) return;
-    for (const source of playing.sources) {
+    for (const source of playing?.sources ?? []) {
       source.onended = null;
       source.stop();
       source.disconnect();
@@ -295,7 +308,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
         clearEchoes(stem); // echoes still ringing after a natural end
         scheduleAutomation(stem);
       }
-    }
+    } else stems.forEach(freezeAutomation); // nothing left to play from here: the old run's lanes stop too
     return sources.length > 0;
   }
 
@@ -377,11 +390,10 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
     // Moves the shared position; while playing, every stem restarts together from there.
     seek(seconds) {
       const target = Math.max(0, Math.min(duration(), seconds));
-      if (playing) {
-        stopSources();
-        position = target;
-        startSources(target);
-      } else position = target;
+      const wasPlaying = Boolean(playing);
+      stopSources();
+      position = target;
+      if (wasPlaying) startSources(target);
     },
     setOffset(id, seconds) {
       const stem = stems.find(s => s.id === id);
@@ -401,7 +413,9 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
     },
     setPan(id, value) {
       const stem = stems.find(s => s.id === id);
-      stem.pan = Math.max(-1, Math.min(1, value));
+      const next = Math.max(-1, Math.min(1, value));
+      if (next !== stem.pan) setMatched(stem, null); // measured at the old pan
+      stem.pan = next;
       if ('pan' in stem.touched || laneActive(stem.automation.pan)) return; // kept for when the lane is switched off
       if (laneAutomated(stem.automation, 'pan')) { // Auto Pan alone: the slider still decides outside its range
         if (playing) scheduleAutomation(stem);
@@ -440,6 +454,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
       const stem = stems.find(s => s.id === id);
       const before = stem.automation;
       stem.automation = validateAutomation({ ...before, ...patch });
+      if (patch.pan || patch.depth || patch.autoPan !== undefined) setMatched(stem, null); // measured with the old lanes
       for (const lane of Object.keys(LANES)) {
         if (laneAutomated(before, lane) && !laneAutomated(stem.automation, lane)) for (const [param, value] of steady(stem, lane, laneSetting(stem, lane))) glideTo(param, value);
       }

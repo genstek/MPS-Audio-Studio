@@ -1,4 +1,4 @@
-import { renderChain } from './chain.js';
+import { renderChain, spaceTailSeconds } from './chain.js';
 import { defaultChain, validateChain } from './chain-params.js';
 import { resample, resampledFrames } from './resample.js';
 import { frameValues, laneBreakpoints, panBreakpoints, validateAutomation } from './stem-automation.js';
@@ -95,10 +95,11 @@ export function renderStemMix({ stems, master, masterOnly = false, onProgress = 
   const playing = stems.filter(stem => audible(stem, stems));
   const end = stem => stem.offsetFrames + stem.channels[0].length;
   const sourceFrames = stems.reduce((longest, stem) => Math.max(longest, end(stem)), 0);
-  // Echoes and reflections ring out past the last stem; without them the length is the session's own.
+  // Echoes and reflections ring out past the last stem; without them the length is the session's own. They
+  // are fed after the stem's chain, so the reverb of that chain echoes too.
   const frames = playing.reduce((longest, stem) => {
     const tail = Math.max(delayTailSeconds(validateStemDelay(stem.delay)), depthTailSeconds(validateStemDepth(stem.depth)));
-    return tail ? Math.max(longest, end(stem) + Math.ceil(tail * sampleRate)) : longest;
+    return tail ? Math.max(longest, end(stem) + Math.ceil((spaceTailSeconds(stem.params) + tail) * sampleRate)) : longest;
   }, sourceFrames);
   const strips = [];
   const bus = [new Float32Array(frames), new Float32Array(frames)];
