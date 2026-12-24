@@ -1,5 +1,5 @@
 {
- "goldenVersion": 7,
+ "goldenVersion": 8,
  "fixtureSetVersion": "mps-fixtures-1",
  "chainSchemaVersion": 6,
  "analysisVersion": "mps-analysis-1",
@@ -39,7 +39,12 @@
   {
    "goldenVersion": 7,
    "date": "2026-12-24",
-   "reason": "Issue #56: chain schema v6 adds the tone EQ, off by default; new tone EQ renders"
+   "reason": "The dynamic band's gain uses exp, which rounds the same in every Node version (#56)"
+  },
+  {
+   "goldenVersion": 8,
+   "date": "2026-12-24",
+   "reason": "The tone EQ after the EQ (#56): new renders with the tone EQ, all earlier ones unchanged"
   }
  ],
  "fixtures": {
@@ -5740,7 +5745,7 @@
    "correlation": 0.9964,
    "clippedSamples": 0,
    "nonFinite": 0,
-   "sha256": "2b0ce847b48767e752d57ff25f106887c210899d030530dab8d09ba22d643eb1"
+   "sha256": "abcea509e8f3d35d5d7b44d72828e6e5ca70d8c3037e8005d8f621cd87620735"
   },
   "programme@96000/toneEq": {
    "frames": 384000,
