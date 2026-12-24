@@ -3,7 +3,7 @@ import { readWavHeader } from './dsp/wav-decode.js';
 import { createOutputStage } from './output-stage.js';
 import { createStemSession } from './stem-session.js';
 import { createChainNode } from './dsp/chain-node.js';
-import { createStemDelayNode } from './dsp/stem-delay-node.js';
+import { createStemDelayNode, createStemDepthNode } from './dsp/stem-delay-node.js';
 import { bypassChain } from './dsp/stem-render.js';
 import { audioFileSizeProblem } from './file-limits.js';
 import { clampMasterDb, createMonitorBus } from './monitor-bus.js';
@@ -28,7 +28,7 @@ function decodeFailure(failure) {
 // One engine owns the audio context, the current source and the output stage (mastering chain
 // and original/processed switch, LAS-28), outside React state. createOutput can be replaced in
 // unit tests.
-export function createAudioEngine(onEnded, { createOutput = createOutputStage, createStemChain = createChainNode, createStemDelay = createStemDelayNode, createMonitor = createMonitorBus } = {}) {
+export function createAudioEngine(onEnded, { createOutput = createOutputStage, createStemChain = createChainNode, createStemDelay = createStemDelayNode, createStemDepth = createStemDepthNode, createMonitor = createMonitorBus } = {}) {
   let context;
   // Monitor bus with Master Level (LAS-68), created together with the audio context so it exists
   // before any output stage; every stage plays into it. masterDb is kept for a context made later.
@@ -346,7 +346,7 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
         stemOutput.onMeters(meters => meterListeners.forEach(listener => listener(meters)));
         stemOutput.setListening(listening, NO_MATCH);
       }
-      stemSession ??= createStemSession(context, stemOutput, { createDelay: createStemDelay, onEnded: () => stemSession.onEnded?.() });
+      stemSession ??= createStemSession(context, stemOutput, { createDelay: createStemDelay, createDepth: createStemDepth, onEnded: () => stemSession.onEnded?.() });
       stemSession.onEnded = onEnded;
       return stemSession;
     },

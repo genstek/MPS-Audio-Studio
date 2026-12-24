@@ -604,3 +604,19 @@ dialog .file-picker { grid-area: auto; }
 }
 .ai-slot { margin-top: 6px; }
 .coproducer-toggle { width: 100%; }
+
+/* The stems on a stage seen from above (LAS-260) */
+.stage-area { position: relative; height: 300px; background: linear-gradient(#0c1013, #151b20); border: 1px solid #39434c; border-radius: 6px; touch-action: none; overflow: hidden; }
+.stage-area.is-armed { border-color: #d0644f; }
+.stage-centre { position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1px dashed #39434c; pointer-events: none; }
+.stage-label { position: absolute; left: 8px; font-size: 11px; color: #aebac4; pointer-events: none; }
+.stage-label.is-back { top: 6px; }
+.stage-label.is-front { bottom: 6px; }
+.stage-point { position: absolute; width: 24px; height: 24px; min-height: 0; margin: -12px 0 0 -12px; padding: 0; border-radius: 50%; background: #7fb8d8; border: 1px solid #0c1013; color: #0c1013; font-size: 11px; line-height: 1; cursor: grab; }
+.stage-point.is-automated { background: #0c1013; border: 2px dashed #7fb8d8; color: #ecedf0; }
+.stage-point.is-silent { opacity: 0.45; }
+.stage-point.is-selected { z-index: 1; background: #d7af6c; color: #14191d; border-color: #ecedf0; opacity: 1; }
+.stage-point:focus-visible { outline: 2px solid #ecedf0; outline-offset: 2px; }
+.stage-number { position: relative; }
+.stage-width { position: absolute; left: 50%; top: 50%; height: 4px; transform: translate(-50%, -50%); border-radius: 2px; background: #7fb8d8; opacity: 0.6; }
+.stage-name { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 1.4; color: #c8d1d9; pointer-events: none; }

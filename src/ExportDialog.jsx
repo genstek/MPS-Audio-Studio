@@ -39,7 +39,7 @@ export function ExportDialog({ file, params, stems = [] }) {
   const stemMode = source === 'stems';
 
   // Transport changes publish a new array even when every mix setting is unchanged.
-  const mixKey = stemMode ? JSON.stringify(stems.map(s => [s.id, s.sha256, s.offset, s.gainDb, s.pan, s.width, s.automation, s.delay, s.mute, s.solo, s.params])) : null;
+  const mixKey = stemMode ? JSON.stringify(stems.map(s => [s.id, s.sha256, s.offset, s.gainDb, s.pan, s.width, s.automation, s.delay, s.depth, s.mute, s.solo, s.params])) : null;
 
   // A finished file belongs to one track and one set of settings; changing either discards it.
   useEffect(() => () => {

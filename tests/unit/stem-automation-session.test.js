@@ -114,3 +114,35 @@ test('LAS-259: a delay that cannot start stays off, says so, and can be tried ag
   await session.setDelay(id, { enabled: true });
   expect(session.stems()[0].delay.enabled).toBe(true);
 });
+
+test('LAS-260: depth makes its own node; the matched comparison mutes the reflections, lifts the stem and ends with the next change', async () => {
+  const gains = [];
+  const Gain = globalThis.GainNode;
+  globalThis.GainNode = class extends Gain { constructor(...args) { super(...args); gains.push(this); } };
+  try {
+    const context = { currentTime: 10, sampleRate: 8000 };
+    const made = [];
+    const session = createStemSession(context, { inputs: [new Node()] }, { createDepth: async (_, settings) => { made.push(settings); return { node: new Node(), setSettings() {}, clear() {} }; } });
+    const samples = Float32Array.from({ length: 8000 }, (_, n) => Math.sin(n * 0.7) * 0.3 + Math.sin(n * n * 0.01) * 0.3);
+    const id = session.add({ duration: 1, length: 8000, sampleRate: 8000, numberOfChannels: 1, getChannelData: () => samples }, { name: 'a.wav', sampleRate: 8000, channels: 1 });
+    const gate = gains.find(g => g.gain.calls.some(([name]) => name === 'linearRampToValueAtTime'));
+    expect(session.compareDepth(id, true)).toBe(0); // nothing to compare while depth is off
+    expect(session.stems()[0].comparedDb).toBeNull();
+    const before = gains.length;
+    await session.setDepth(id, { enabled: true, amount: 1, levelDb: 0, highCutHz: 1000 });
+    expect(made).toHaveLength(1);
+    const [send, wet] = gains.slice(before);
+    const lift = session.compareDepth(id, true);
+    expect(lift).toBeGreaterThan(0.3);
+    expect(session.stems()[0].comparedDb).toBe(lift);
+    expect(gate.gain.calls.at(-1)[1]).toBeCloseTo(10 ** (lift / 20), 6);
+    expect(wet.gain.calls.at(-1).slice(0, 2)).toEqual(['setTargetAtTime', 0]);
+    await session.setDepth(id, { amount: 0.5 });
+    expect(session.stems()[0].comparedDb).toBeNull();
+    expect(gate.gain.calls.at(-1)[1]).toBe(1);
+    expect(wet.gain.calls.at(-1).slice(0, 2)).toEqual(['setTargetAtTime', 1]);
+    expect(send.gain.calls.at(-1).slice(0, 2)).toEqual(['setTargetAtTime', 0.5]);
+    await expect(session.setDepth(id, { amount: 2 })).rejects.toThrow(/amount/);
+    expect(session.stems()[0].depth.amount).toBe(0.5);
+  } finally { globalThis.GainNode = Gain; }
+});

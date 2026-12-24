@@ -9,18 +9,18 @@ const RATE = 48000;
 // A noise burst through the live session in an OfflineAudioContext against the offline render.
 // `seek`: at that context time, jump to a silent place; nothing of the old echoes may be heard there.
 async function compare(page, options) {
-  return page.evaluate(async ({ rate, delay, automation, seek = null, pauseAt = null }) => {
+  return page.evaluate(async ({ rate, delay, depth, automation, seek = null, pauseAt = null }) => {
     const { createStemSession } = await import('/src/stem-session.js');
     const { createChainNode } = await import('/src/dsp/chain-node.js');
-    const { createStemDelayNode } = await import('/src/dsp/stem-delay-node.js');
+    const { createStemDelayNode, createStemDepthNode } = await import('/src/dsp/stem-delay-node.js');
     const { renderStemMix, bypassChain } = await import('/src/dsp/stem-render.js');
     const seconds = 2.4, frames = Math.round(rate * 1);
     const context = new OfflineAudioContext({ numberOfChannels: 2, length: Math.round(rate * seconds), sampleRate: rate });
-    const session = createStemSession(context, { inputs: [context.destination] }, { createDelay: createStemDelayNode });
+    const session = createStemSession(context, { inputs: [context.destination] }, { createDelay: createStemDelayNode, createDepth: createStemDepthNode });
     const burst = (f, from, to) => Float32Array.from({ length: frames }, (_, n) => (n / rate >= from && n / rate < to ? 0.3 * Math.sin((2 * Math.PI * f * n) / rate) : 0));
     const stems = [
-      { name: 'back', data: [burst(500, 0.1, 0.5), burst(710, 0.1, 0.5)], pan: 0.3, delay, automation },
-      { name: 'mono', data: [burst(900, 0.2, 0.4)], pan: 0, delay: { ...delay, mode: 'stereo' } },
+      { name: 'back', data: [burst(500, 0.1, 0.5), burst(710, 0.1, 0.5)], pan: 0.3, delay, depth, automation },
+      { name: 'mono', data: [burst(900, 0.2, 0.4)], pan: 0, delay: { ...delay, mode: 'stereo' }, depth },
     ];
     let latency = 0;
     for (const stem of stems) {
@@ -32,8 +32,9 @@ async function compare(page, options) {
       session.setPan(id, stem.pan);
       if (stem.automation) session.setAutomation(id, stem.automation);
       await session.setDelay(id, stem.delay);
+      await session.setDepth(id, stem.depth);
     }
-    const mix = renderStemMix({ stems: stems.map(s => ({ name: s.name, sampleRate: rate, channels: s.data, offsetFrames: 0, gainDb: 0, pan: s.pan, mute: false, solo: false, params: bypassChain(), delay: s.delay, automation: s.automation })), master: bypassChain() });
+    const mix = renderStemMix({ stems: stems.map(s => ({ name: s.name, sampleRate: rate, channels: s.data, offsetFrames: 0, gainDb: 0, pan: s.pan, mute: false, solo: false, params: bypassChain(), delay: s.delay, depth: s.depth, automation: s.automation })), master: bypassChain() });
     const expected = [0, 1].map(c => mix.strips[0].channels[c].map((v, n) => v + mix.strips[1].channels[c][n]));
     session.play();
     if (seek) void context.suspend(seek.at).then(() => { session.seek(seek.to); void context.resume(); });
@@ -69,6 +70,22 @@ for (const rate of [44100, 48000, 96000]) {
     }
   });
 }
+
+test('LAS-260: live reflections equal the offline render at the three rates, alone, with a delay and with a moving depth', async ({ page }) => {
+  await page.goto('/');
+  const depth = { enabled: true, amount: 0.8, preDelayMs: 25, levelDb: -3, lowCutHz: 250, highCutHz: 7000 };
+  const back = { enabled: true, points: [[0.1, 0], [0.4, 1], [0.6, 0.2]].map(([time, value]) => ({ time, value, curve: 'linear' })) };
+  for (const rate of [44100, 48000, 96000]) {
+    for (const options of [{ delay: { ...delay, enabled: false } }, { delay, automation: { depth: back } }]) {
+      const result = await compare(page, { rate, depth, ...options });
+      expect(result.peak).toBeGreaterThan(0.2);
+      expect(result.largest).toBeLessThan(5e-5);
+    }
+  }
+  const at = (190 * 128) / RATE;
+  const paused = await compare(page, { rate: RATE, depth, delay: { ...delay, enabled: false }, pauseAt: at });
+  expect(paused.after).toBeLessThan(1e-6);
+});
 
 test('LAS-259: a seek to silence and a pause leave no old echo behind', async ({ page }) => {
   await page.goto('/');
