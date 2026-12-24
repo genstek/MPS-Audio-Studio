@@ -79,7 +79,7 @@ Monitoring (item 5) is a read-only consumer: worklet posts GR, momentary/short-t
 
 ## 4. Phased delivery plan and dependency order
 
-Each row is intended to be its own issue and PR. Nothing below is created yet (see §7).
+Each row was its own PR or a few small ones. The sound modules were not checked on a Mac, in Safari or by listening.
 
 | # | Slice | Depends on | Priority |
 |---|---|---|---|
@@ -92,13 +92,11 @@ Each row is intended to be its own issue and PR. Nothing below is created yet (s
 | 6 | De-esser | 1, 4 | **Done** (item 3): chain schema v4, described and measured in [DE_ESSER.md](audio-engineering/DE_ESSER.md). `listen` is not a setting but a switch of the live node, so no file or export can carry it |
 | 7 | Dynamic EQ | 1, 4, 6 detector reuse | **Done** (item 1): chain schema v5, part of every EQ band, described and measured in [DYNAMIC_EQ.md](audio-engineering/DYNAMIC_EQ.md). No external detector |
 | 8 | Tone EQ | 1 | **Done** (item 2): chain schema v6, described and measured in [TONE_EQ.md](audio-engineering/TONE_EQ.md) |
-| 9 | Skin separation (tokens + skin switch, no DSP) | independent; before more UI-heavy slices | UI |
+| 9 | Skin separation (tokens + skin switch, no DSP) | independent; before more UI-heavy slices | **Done**: four skins, chosen in the Mixer and kept in the browser; the rules are in §9 |
 | 10 | Saturation | 1, 5 | **Done** (item 6): chain schema v7, described and measured in [SATURATION.md](audio-engineering/SATURATION.md). No wow, flutter or noise. The chain's delay grew by 54 samples, the same on or off |
 | 11 | Bass enhancement / multiband ([ADR-006](ADR-006-low-end-and-multiband.md)) | 1, 10 | **Done** (item 7): bass enhancement, chain schema v8, in [BASS.md](audio-engineering/BASS.md); multiband compressor, chain schema v9, in [MULTIBAND.md](audio-engineering/MULTIBAND.md) |
-| 12 | Timeline / sequencing / batch export / metadata / export verification | 2 | P3 (item 8) |
+| 12 | Timeline / sequencing / batch export / metadata / export verification | 2 | **Done** (item 8): information inside the exported file and a check of it, in [EXPORT_FILE.md](audio-engineering/EXPORT_FILE.md); order, pauses and export of several songs, in [ALBUM.md](audio-engineering/ALBUM.md) |
 | 13 | Native AU/VST3 feasibility study (document only; ADR-004 context) | — | **Done** (item 9): [NATIVE_PLUGIN_HOSTING.md](research/NATIVE_PLUGIN_HOSTING.md). Study only, no plugin support |
-
-Recommended next implementation slice: **#1 (fixture harness)**, then **#4 (monitoring bus)**. Rationale: every later module's acceptance criteria are numeric assertions on these fixtures, and the meters make gain-reduction visible for all dynamics work without changing audio.
 
 ## 5. Acceptance criteria (apply to every module)
 
