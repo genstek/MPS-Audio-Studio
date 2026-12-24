@@ -91,7 +91,7 @@ Each row is intended to be its own issue and PR. Nothing below is created yet (s
 | 5 | Compressor sidechain HP + modes | 1, 4 | **Done** (item 4): chain schema v3, described and measured in [COMPRESSOR_MODES.md](audio-engineering/COMPRESSOR_MODES.md) |
 | 6 | De-esser | 1, 4 | **Done** (item 3): chain schema v4, described and measured in [DE_ESSER.md](audio-engineering/DE_ESSER.md). `listen` is not a setting but a switch of the live node, so no file or export can carry it |
 | 7 | Dynamic EQ | 1, 4, 6 detector reuse | **Done** (item 1): chain schema v5, part of every EQ band, described and measured in [DYNAMIC_EQ.md](audio-engineering/DYNAMIC_EQ.md). No external detector |
-| 8 | Tone EQ | 1 | P1 (item 2) |
+| 8 | Tone EQ | 1 | **Done** (item 2): chain schema v6, described and measured in [TONE_EQ.md](audio-engineering/TONE_EQ.md) |
 | 9 | Skin separation (tokens + skin switch, no DSP) | independent; before more UI-heavy slices | UI |
 | 10 | Saturation | 1, 5 | P2 (item 6) |
 | 11 | Bass enhancement / multiband (ADR first) | 1, 10 | P2 (item 7) |

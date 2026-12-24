@@ -2,9 +2,10 @@ import { BANDS_PER_CHANNEL, resolveForSampleRate, validateChain } from './chain-
 import { createDeEsser } from './de-esser.js';
 import { createDynamicBand } from './dynamic-band.js';
 import { designBand, IDENTITY } from './eq-design.js';
+import { toneBands } from './tone-eq.js';
 import { HALF, TAPS, interpolationBranches } from './true-peak.js';
 
-// The mastering chain (LAS-27): EQ → de-esser (#56) → compressor → space (LAS-64) → limiter, processed sample by sample with state
+// The mastering chain (LAS-27): EQ → tone EQ → de-esser (#56) → compressor → space (LAS-64) → limiter, processed sample by sample with state
 // carried between blocks, so any block size gives the same output. The same code runs in the
 // AudioWorklet for preview (chain.worklet.js) and in renderChain() for offline export.
 //
@@ -36,12 +37,13 @@ const DETECTOR_TAPS = Float64Array.from({ length: TAPS * BRANCH_COUNT }, (_, i) 
 const DETECTOR_BOUND = Math.max(1, ...DETECTOR_BRANCHES.map(branch => branch.reduce((sum, tap) => sum + Math.abs(tap), 0))) * (1 + 1e-12);
 
 // ---------- EQ ----------
-function bandState(band, sampleRate) {
+// interval: samples between two coefficient updates of a ramp. The few bands of the tone EQ can afford 1.
+function bandState(band, sampleRate, interval = COEFFICIENT_INTERVAL) {
   return {
     enabled: band.enabled, type: band.type,
     current: { frequency: band.frequency, gain: band.gain, q: band.q },
     target: { frequency: band.frequency, gain: band.gain, q: band.q },
-    steps: 0,
+    interval, steps: 0,
     coefficients: band.enabled ? designBand(band, sampleRate) : IDENTITY,
     z1: 0, z2: 0,
     previous: null, // { coefficients, z1, z2 } of the filter fading out after a switch
@@ -67,7 +69,7 @@ function updateBand(state, band, sampleRate, rampSamples) {
   const { frequency, gain, q } = band;
   if (frequency === state.target.frequency && gain === state.target.gain && q === state.target.q) return;
   state.target = { frequency, gain, q };
-  state.steps = Math.max(1, Math.ceil(rampSamples / COEFFICIENT_INTERVAL));
+  state.steps = Math.max(1, Math.ceil(rampSamples / state.interval));
 }
 
 // One ramp step toward the target: frequency and Q move on a log scale, gain in dB.
@@ -168,6 +170,9 @@ export function createChain(initialParams, sampleRate, channelCount) {
   const dynamics = Array.from({ length: BANDS_PER_CHANNEL }, () => createDynamicBand(sampleRate, channelCount));
   const eqBandsFor = channel => (params.eq.mode === 'link' || channel === 0 ? params.eq.left : params.eq.right);
 
+  // The tone EQ (#56): four more bands per channel, moved and faded like those of the EQ.
+  let tone = [];
+  const toneStates = () => Array.from({ length: channelCount }, () => toneBands(params.toneEq).map(band => bandState(band, sampleRate, 1)));
   const deEsser = createDeEsser(sampleRate, channelCount);
   // Compressor state.
   // gainDb: the reduction of the set attack and release; slowDb: the slow stage; reductionDb: what is applied.
@@ -194,8 +199,8 @@ export function createChain(initialParams, sampleRate, channelCount) {
   // Processor mix: 0 = bypassed, 1 = processing; ramps linearly toward its target.
   // `listen` plays the de-esser's band instead of the signal. It is not a setting: only the live node can
   // switch it on (setListen), so no file, preset or export can carry it.
-  const mix = { eq: 0, deEsser: 0, listen: 0, compressor: 0, sidechain: 0, space: 0, limiter: 0 };
-  const mixTarget = { eq: 0, deEsser: 0, listen: 0, compressor: 0, sidechain: 0, space: 0, limiter: 0 };
+  const mix = { eq: 0, toneEq: 0, deEsser: 0, listen: 0, compressor: 0, sidechain: 0, space: 0, limiter: 0 };
+  const mixTarget = { eq: 0, toneEq: 0, deEsser: 0, listen: 0, compressor: 0, sidechain: 0, space: 0, limiter: 0 };
 
   const meters = { deEsserGainReductionDb: 0, compressorGainReductionDb: 0, limiterGainReductionDb: 0, nonFiniteInputs: 0, resets: 0 };
   let clock = 0; // samples processed so far: EQ ramp steps fall on the same samples for any block size
@@ -210,6 +215,8 @@ export function createChain(initialParams, sampleRate, channelCount) {
       else bands.forEach((band, i) => updateBand(eqBands[c][i], band, sampleRate, rampSamples));
     }
     dynamics.forEach((dynamic, b) => dynamic.set(eqBands.map((_, c) => eqBandsFor(c)[b]), params.eq.mode === 'link', immediate || mix.eq === 0));
+    if (immediate || mix.toneEq === 0) tone = toneStates();
+    else for (const bands of tone) toneBands(params.toneEq).forEach((band, i) => updateBand(bands[i], band, sampleRate, rampSamples));
     const { compressor, limiter, space } = params;
     sp.target = { wet: space.mix / 100, damping: (space.damping / 100) * DAMPING_MAX, decay: space.decay, delay: (space.preDelay / 1000) * sampleRate };
     comp.attack = Math.exp(-1 / ((compressor.attack / 1000) * sampleRate));
@@ -251,7 +258,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
     const deEsserIdle = mix.deEsser === 0 && mix.listen === 0;
     if (deEsserIdle) deEsser.reset();
     deEsser.set(params.deEsser, immediate || deEsserIdle);
-    for (const name of ['eq', 'deEsser', 'compressor', 'space', 'limiter']) {
+    for (const name of ['eq', 'toneEq', 'deEsser', 'compressor', 'space', 'limiter']) {
       mixTarget[name] = params[name].enabled ? 1 : 0;
       if (immediate) mix[name] = mixTarget[name];
     }
@@ -266,6 +273,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
   function clearAll() {
     eqBands = eqBands.map((_, c) => eqBandsFor(c).map(band => bandState(band, sampleRate)));
     for (const dynamic of dynamics) dynamic.reset();
+    tone = toneStates();
     clearSpace(sp);
     deEsser.reset();
     comp.gainDb = comp.slowDb = comp.reductionDb = 0;
@@ -291,6 +299,18 @@ export function createChain(initialParams, sampleRate, channelCount) {
     return x + (-Math.SQRT2 * v1 - v2) * mix.sidechain;
   }
 
+  // One sample through one band, with its ramps and fades.
+  function runBand(band, x) {
+    if (band.steps > 0 && clock % band.interval === 0) stepBand(band, sampleRate);
+    if (!band.enabled && !band.previous) return x;
+    const y = band.enabled ? biquad(band.coefficients, band, x) : x;
+    if (!band.previous) return y;
+    const old = biquad(band.previous.coefficients, band.previous, x);
+    const w = band.fadeLeft / rampSamples;
+    if (--band.fadeLeft <= 0) band.previous = null;
+    return y + (old - y) * w;
+  }
+
   // Processes `frames` samples from inputs[c] into outputs[c] (Float32Array or Float64Array).
   function process(inputs, outputs, frames) {
     let deEsserPeak = 0, compressorPeak = 0, limiterPeak = 0;
@@ -313,24 +333,24 @@ export function createChain(initialParams, sampleRate, channelCount) {
             if (channelCount === 2) er = dynamic.out[1];
           }
           for (let c = 0; c < channelCount; c++) {
-            let x = c === 0 ? el : er;
-            const band = eqBands[c][b];
-            if (band.steps > 0 && clock % COEFFICIENT_INTERVAL === 0) stepBand(band, sampleRate);
-            if (!band.enabled && !band.previous) continue;
-            const y = band.enabled ? biquad(band.coefficients, band, x) : x;
-            if (band.previous) {
-              const old = biquad(band.previous.coefficients, band.previous, x);
-              const w = band.fadeLeft / rampSamples;
-              x = y + (old - y) * w;
-              if (--band.fadeLeft <= 0) band.previous = null;
-            } else {
-              x = y;
-            }
+            const x = runBand(eqBands[c][b], c === 0 ? el : er);
             if (c === 0) el = x; else er = x;
           }
         }
         l = mix.eq === 1 ? el : l + (el - l) * mix.eq;
         r = mix.eq === 1 ? er : r + (er - r) * mix.eq;
+      }
+
+      // ---- tone EQ (skipped while off) ----
+      moveMix('toneEq');
+      if (mix.toneEq > 0) {
+        for (let c = 0; c < channelCount; c++) {
+          const dry = c === 0 ? l : r;
+          let x = dry;
+          for (let b = 0; b < tone[c].length; b++) x = runBand(tone[c][b], x);
+          x = mix.toneEq === 1 ? x : dry + (x - dry) * mix.toneEq;
+          if (c === 0) l = x; else r = x;
+        }
       }
 
       // ---- de-esser (skipped while off, so bypass is exact) ----
@@ -539,7 +559,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
       if (Math.abs(sp.lowpass[i]) < TINY) sp.lowpass[i] = 0;
     }
     for (const dynamic of dynamics) if (dynamic.active && !dynamic.settle()) healthy = false;
-    for (const bands of eqBands) for (const band of bands) {
+    for (const bands of [...eqBands, ...tone]) for (const band of bands) {
       if (!Number.isFinite(band.z1) || !Number.isFinite(band.z2)) healthy = false;
       if (Math.abs(band.z1) < TINY) band.z1 = 0;
       if (Math.abs(band.z2) < TINY) band.z2 = 0;

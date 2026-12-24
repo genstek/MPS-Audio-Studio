@@ -6,11 +6,13 @@
 // Version 3 adds the compressor's mode and detector high-pass; earlier settings get the compressor they had.
 // Version 4 adds the de-esser between EQ and compressor, switched off in earlier settings.
 // Version 5 adds `dynamic` to every EQ band, switched off in earlier settings.
+// Version 6 adds the tone EQ after the EQ, switched off in earlier settings.
 export const CHAIN_SCHEMA = 'mps-chain';
-export const CHAIN_VERSION = 5;
-export const CHAIN_ORDER = ['eq', 'deEsser', 'compressor', 'space', 'limiter'];
+export const CHAIN_VERSION = 6;
+export const CHAIN_ORDER = ['eq', 'toneEq', 'deEsser', 'compressor', 'space', 'limiter'];
 const CHAIN_ORDER_V1 = ['eq', 'compressor', 'limiter'];
 const CHAIN_ORDER_V2 = ['eq', 'compressor', 'space', 'limiter']; // also version 3
+const CHAIN_ORDER_V4 = ['eq', 'deEsser', 'compressor', 'space', 'limiter']; // also version 5
 export const BANDS_PER_CHANNEL = 24;
 // What each mode does is described and measured in docs/audio-engineering/COMPRESSOR_MODES.md.
 export const COMPRESSOR_MODES = ['transparent', 'opto', 'fet', 'bus'];
@@ -41,6 +43,12 @@ export const BOUNDS = {
   dynamicRange: [-18, 18], // dB, the most a dynamic EQ band adds to (or takes from) its gain
   dynamicAttack: [0.5, 200], // ms
   dynamicRelease: [10, 2000], // ms
+  toneLowHz: [20, 200], // Hz
+  toneLow: [0, 12], // dB, low boost and low cut each
+  toneMidHz: [300, 6000], // Hz
+  toneMid: [-10, 10], // dB
+  toneAirHz: [4000, 16000], // Hz
+  toneAir: [0, 12], // dB
   mix: [0, 100], // % wet (Space)
   preDelay: [0, 200], // ms
   decay: [0.2, 10], // s, time for the reverb to fall by 60 dB (RT60) at low frequencies
@@ -57,6 +65,8 @@ export const SPACE_PRESETS = {
 // What a dynamic band does is described and measured in docs/audio-engineering/DYNAMIC_EQ.md.
 export const DYNAMIC_STEREO = ['link', 'lr', 'ms'];
 export const defaultBandDynamic = () => ({ enabled: false, thresholdDb: -30, rangeDb: -6, attackMs: 10, releaseMs: 150, stereo: 'link' });
+// What the tone EQ does is described and measured in docs/audio-engineering/TONE_EQ.md.
+export const defaultToneEq = () => ({ enabled: false, lowHz: 60, lowBoostDb: 0, lowCutDb: 0, midHz: 2000, midDb: 0, airHz: 10000, airDb: 0 });
 export const DE_ESSER_MODES = ['split', 'wideband'];
 export const defaultDeEsser = () => ({ enabled: false, mode: 'split', detectHz: 6500, detectQ: 1, thresholdDb: -30, rangeDb: 6, attackMs: 1, releaseMs: 80 });
 export const defaultSpace = () => ({ enabled: false, mix: 20, preDelay: 20, decay: 1.8, damping: 40 });
@@ -73,10 +83,15 @@ const MIGRATIONS = {
   // v3 → v4 (#56): the de-esser is added, switched off.
   3: params => {
     checkOrder(params.order, CHAIN_ORDER_V2);
-    return { ...params, version: 4, order: [...CHAIN_ORDER], deEsser: defaultDeEsser() };
+    return { ...params, version: 4, order: [...CHAIN_ORDER_V4], deEsser: defaultDeEsser() };
   },
   // v4 → v5 (#56): a band without `dynamic` is a static band (see bands()).
   4: params => ({ ...params, version: 5 }),
+  // v5 → v6 (#56): the tone EQ is added, switched off.
+  5: params => {
+    checkOrder(params.order, CHAIN_ORDER_V4);
+    return { ...params, version: 6, order: [...CHAIN_ORDER], toneEq: defaultToneEq() };
+  },
 };
 
 export class ChainParamsError extends Error {}
@@ -103,6 +118,7 @@ export function defaultChain() {
     version: CHAIN_VERSION,
     order: [...CHAIN_ORDER],
     eq: { enabled: true, mode: 'link', left: defaultBands(), right: defaultBands() },
+    toneEq: defaultToneEq(),
     deEsser: defaultDeEsser(),
     compressor: { enabled: false, threshold: -18, ratio: 2, attack: 10, release: 150, knee: 6, makeup: 0, detector: 'peak', ...COMPRESSOR_V3 },
     space: defaultSpace(),
@@ -175,6 +191,7 @@ export function validateChain(input) {
   }
   checkOrder(params.order, CHAIN_ORDER);
   const eq = object(params.eq, 'EQ');
+  const toneEq = object(params.toneEq, 'Tone EQ');
   const deEsser = object(params.deEsser, 'De-esser');
   const compressor = object(params.compressor, 'Compressor');
   const limiter = object(params.limiter, 'Limiter');
@@ -188,6 +205,16 @@ export function validateChain(input) {
       mode: oneOf(eq.mode, ['link', 'independent'], 'EQ mode'),
       left: bands(eq.left, 'EQ left'),
       right: bands(eq.right, 'EQ right'),
+    },
+    toneEq: {
+      enabled: boolean(toneEq.enabled, 'Tone EQ enabled'),
+      lowHz: number(toneEq.lowHz, BOUNDS.toneLowHz, 'Tone EQ low frequency'),
+      lowBoostDb: number(toneEq.lowBoostDb, BOUNDS.toneLow, 'Tone EQ low boost'),
+      lowCutDb: number(toneEq.lowCutDb, BOUNDS.toneLow, 'Tone EQ low cut'),
+      midHz: number(toneEq.midHz, BOUNDS.toneMidHz, 'Tone EQ mid frequency'),
+      midDb: number(toneEq.midDb, BOUNDS.toneMid, 'Tone EQ mid gain'),
+      airHz: number(toneEq.airHz, BOUNDS.toneAirHz, 'Tone EQ air frequency'),
+      airDb: number(toneEq.airDb, BOUNDS.toneAir, 'Tone EQ air boost'),
     },
     deEsser: {
       enabled: boolean(deEsser.enabled, 'De-esser enabled'),
@@ -260,7 +287,13 @@ export function resolveForSampleRate(params, sampleRate) {
     if (deEsser.enabled) warnings.push(`The de-esser frequency of ${deEsser.detectHz} Hz is above ${limit} Hz for ${sampleRate} Hz audio; it runs at ${limit} Hz.`);
     deEsser = { ...deEsser, detectHz: limit };
   }
-  return { params: { ...params, deEsser, eq: { ...params.eq, left: clamp(params.eq.left, 'left'), right: clamp(params.eq.right, 'right') } }, warnings };
+  let { toneEq } = params;
+  for (const [key, label] of [['midHz', 'mid'], ['airHz', 'air']]) {
+    if (toneEq[key] <= limit) continue;
+    if (toneEq.enabled) warnings.push(`The tone EQ ${label} frequency of ${toneEq[key]} Hz is above ${limit} Hz for ${sampleRate} Hz audio; it runs at ${limit} Hz.`);
+    toneEq = { ...toneEq, [key]: limit };
+  }
+  return { params: { ...params, toneEq, deEsser, eq: { ...params.eq, left: clamp(params.eq.left, 'left'), right: clamp(params.eq.right, 'right') } }, warnings };
 }
 
 // Edits one band. In Link mode an edit applies to the same band of both channels, so the two sets

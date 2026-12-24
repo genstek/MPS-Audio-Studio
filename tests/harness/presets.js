@@ -52,7 +52,12 @@ function dynamicEq() {
   return editBand(params, 'left', 2, { enabled: true, type: 'high-shelf', frequency: 6000, gain: -1, dynamic: dynamic({ thresholdDb: -50, rangeDb: 4, stereo: 'lr' }) });
 }
 
+// #56: the tone EQ with every control in use.
+function toneEq() {
+  return validateChain({ ...defaultChain(), toneEq: { enabled: true, lowHz: 60, lowBoostDb: 6, lowCutDb: 4, midHz: 2500, midDb: 2, airHz: 10000, airDb: 5 } });
+}
+
 export const PRESETS = {
   bypass: bypass(), default: defaultChain(), master: master(), independent: independent(), space: space(),
-  opto: compressorMode('opto'), fet: compressorMode('fet'), bus: compressorMode('bus'), deEsser: deEsser(), dynamicEq: dynamicEq(),
+  opto: compressorMode('opto'), fet: compressorMode('fet'), bus: compressorMode('bus'), deEsser: deEsser(), dynamicEq: dynamicEq(), toneEq: toneEq(),
 };

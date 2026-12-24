@@ -140,7 +140,7 @@ button.danger { border-color: #c17474; background: #4d2428; }
 .mixer { display: grid; grid-template-rows: auto minmax(min-content, 1fr); min-height: 0; }
 /* Strips are a size container: full console strips by default; the caption is dropped when they
    are shorter, and in the compact row the knob sits beside the button. Nothing essential hides. */
-.strips { container: strips / size; contain-intrinsic-block-size: calc(var(--space) + 4rem); overflow: auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.strips { container: strips / size; contain-intrinsic-block-size: calc(var(--space) + 4rem); overflow: auto; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .strip { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "knob" "caption" "button"; justify-items: center; align-content: center; row-gap: clamp(4px, 1dvh, 12px); padding: var(--space) var(--space) .25em; text-align: center; border-right: 1px solid #39434c; background: linear-gradient(110deg, #ffffff03, transparent); }
 .strip:last-child { border: 0; }
 .strip-title { grid-area: title; justify-self: stretch; justify-content: flex-start; text-align: left; }
@@ -432,12 +432,12 @@ dialog .file-picker { grid-area: auto; }
 .strip-edited { font-size: 9px; letter-spacing: .5px; color: #14191d; background: #d7af6c; border-radius: 6px; padding: 0 4px; line-height: 13px; }
 .strip.is-bypassed .strip-visual { opacity: .75; }
 .strip-visual { position: relative; }
-.strip-visual > .dynamics-thumbnail, .strip-visual > .limiter-thumbnail, .strip-visual > .deesser-thumbnail { width: 100%; height: 100%; }
+.strip-visual > .dynamics-thumbnail, .strip-visual > .limiter-thumbnail, .strip-visual > .deesser-thumbnail, .strip-visual > .tone-thumbnail { width: 100%; height: 100%; }
 .strip-visual > .gr-meter.compact { position: absolute; right: 2px; top: 10%; width: 5px; height: 80%; }
 .strip:hover .strip-visual { border-color: #52616c; }
 .strip:focus-within { background: linear-gradient(110deg, #80d1e010, transparent); }
 .eq-thumbnail.is-bypassed path { stroke: #6b7780; }
-.dynamics-thumbnail, .limiter-thumbnail, .deesser-thumbnail { display: block; }
+.dynamics-thumbnail, .limiter-thumbnail, .deesser-thumbnail, .tone-thumbnail { display: block; }
 .preview-plot { fill: transparent; }
 .preview-grid line { stroke: #2c353d; stroke-width: 1; }
 .preview-grid text, .preview-label, .preview-axis-label { fill: #a7b2bc; font-size: 10px; }
@@ -445,6 +445,7 @@ dialog .file-picker { grid-area: auto; }
 .preview-marker { stroke: #6fc3b255; vector-effect: non-scaling-stroke; }
 .dynamics-thumbnail .preview-line { stroke: #6fc3b2; }
 .limiter-thumbnail .preview-line { stroke: #e07b62; }
+.tone-thumbnail .preview-line { stroke: #e0b46a; }
 .deesser-thumbnail .preview-line { stroke: #d99ac2; }
 .limiter-thumbnail .preview-marker { stroke: #e07b6288; }
 .transfer-graph { max-width: 340px; background: #11161a; border: 1px solid #39434c; border-radius: 6px; }

@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorDialog } from './EditorDialog.jsx';
 import { ProcessorDesignPreview } from './ProcessorDesignPreview.jsx';
 import { EqEditor, EqThumbnail } from './EqEditor.jsx';
-import { CompressorEditor, DeEsserEditor, LimiterEditor, SpaceEditor, spacePresetName } from './ModuleEditors.jsx';
-import { DeEsserThumbnail, DynamicsThumbnail, LimiterThumbnail, SpaceThumbnail } from './ProcessorPreviews.jsx';
+import { CompressorEditor, DeEsserEditor, LimiterEditor, SpaceEditor, ToneEqEditor, spacePresetName } from './ModuleEditors.jsx';
+import { DeEsserThumbnail, DynamicsThumbnail, LimiterThumbnail, SpaceThumbnail, ToneThumbnail } from './ProcessorPreviews.jsx';
 import { changedModules } from './previews.js';
 import { ModulePresets } from './ProjectBar.jsx';
 import { HelpTip, WithHelp } from './HelpTip.jsx';
@@ -20,10 +20,15 @@ function eqCaption(eq) {
   return `L ${count(eq.left)} · R ${count(eq.right)} bands`;
 }
 
+function toneCaption({ lowBoostDb, lowCutDb, midDb, airDb }) {
+  const parts = [['Low', lowBoostDb - lowCutDb, lowBoostDb || lowCutDb], ['Mid', midDb, midDb], ['Air', airDb, airDb]].filter(([, , used]) => used);
+  return parts.length ? parts.map(([name, value]) => `${name} ${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value)}`).join(' · ') : 'Flat';
+}
+
 // Editor windows (LAS-61/62): each module's editor opens on its own, cascaded from the right-hand
 // side of the viewport on first opening; afterwards it keeps the position it was given for the
 // session. Positions and stacking are view state only: they never reach the audio engine.
-const WINDOW_ORDER = ['eq', 'dynamics', 'limiter', 'space', 'deesser'];
+const WINDOW_ORDER = ['eq', 'dynamics', 'limiter', 'space', 'deesser', 'tone'];
 // Windows open below the transport, so Play/Pause/Stop stay uncovered.
 function defaultPosition(name) {
   const index = WINDOW_ORDER.indexOf(name);
@@ -108,6 +113,7 @@ export function MixerPanel({ chain, engine, track, sampleRate, listening, onList
     { name: 'Limiter', module: 'limiter', visual: <><LimiterThumbnail limiter={params.limiter} /><GainReductionMeter engine={engine} which="limiter" label="Limiter gain reduction" active={active} compact /></>, caption: params.limiter.enabled ? `Ceiling ${params.limiter.ceiling.toFixed(1)} dBTP` : 'Off', edit: 'Edit limiter', editor: 'limiter' },
     { name: 'Space', module: 'space', visual: <SpaceThumbnail space={params.space} />, caption: params.space.enabled ? `${spacePresetName(params.space) === 'custom' ? 'Custom' : spacePresetName(params.space)} · ${params.space.mix} % · ${params.space.decay} s` : 'Off', edit: 'Edit space', editor: 'space' },
     { name: 'De-esser', module: 'deEsser', visual: <><DeEsserThumbnail deEsser={params.deEsser} sampleRate={sampleRate} /><GainReductionMeter engine={engine} which="deEsser" label="De-esser gain reduction" active={active} compact /></>, caption: params.deEsser.enabled ? `${(params.deEsser.detectHz / 1000).toFixed(1)} kHz · up to ${params.deEsser.rangeDb} dB` : 'Off', edit: 'Edit de-esser', editor: 'deesser' },
+    { name: 'Tone', module: 'toneEq', visual: <ToneThumbnail toneEq={params.toneEq} sampleRate={sampleRate} />, caption: params.toneEq.enabled ? toneCaption(params.toneEq) : 'Off', edit: 'Edit tone', editor: 'tone' },
   ];
   const selectedStrip = strips.find(strip => strip.editor === selected) ?? strips[0];
   const bands = params.eq.left.filter(b => b.enabled).slice(0, 4);
@@ -161,6 +167,10 @@ export function MixerPanel({ chain, engine, track, sampleRate, listening, onList
       <EditorDialog title="De-esser" {...windowProps('deesser')} headerExtra={editorTools} toolbar={layoutChooser}>
         <ModulePresets module="deEsser" params={params} update={update} />
         <DeEsserEditor params={params} update={update} engine={engine} active={active} sampleRate={sampleRate} />
+      </EditorDialog>
+      <EditorDialog title="Tone" {...windowProps('tone')} headerExtra={editorTools} toolbar={layoutChooser}>
+        <ModulePresets module="toneEq" params={params} update={update} />
+        <ToneEqEditor params={params} update={update} sampleRate={sampleRate} />
       </EditorDialog>
     </section>
     {layout !== 'classic' && (

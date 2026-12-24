@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BOUNDS, COMPRESSOR_MODES, DE_ESSER_MODES, SPACE_PRESETS } from './dsp/chain-params.js';
-import { DeEsserThumbnail, DynamicsThumbnail, LimiterThumbnail, SpaceThumbnail } from './ProcessorPreviews.jsx';
+import { DeEsserThumbnail, DynamicsThumbnail, LimiterThumbnail, SpaceThumbnail, ToneThumbnail } from './ProcessorPreviews.jsx';
 import { HelpTip } from './HelpTip.jsx';
 import { ParamField } from './ParamField.jsx';
 import { GainReductionMeter } from './GainReductionMeter.jsx';
@@ -127,6 +127,34 @@ export function DeEsserEditor({ params, update, engine, active, sampleRate }) {
           onChange={value => update(setField('deEsser', name, Math.min(max, Math.max(min, Number((Math.round(value / step) * step).toFixed(2))))), `deesser-${name}`)} />
       ))}
       <p className="fine-print">Placed after the EQ and before the compressor. When the band around the frequency rises above the threshold, it is held there, by no more than the range. Split turns down that band only; Wideband turns down the whole signal while the band is loud. Both channels get the same gain, set by the louder one. No latency. The curve, 1 to 20 kHz, shows the cut while the whole range is taken.</p>
+    </div>
+  );
+}
+
+// Tone EQ (#56), between EQ and de-esser.
+const TONE_FIELDS = [
+  ['lowHz', 'Low frequency', 'Hz', 1, true, BOUNDS.toneLowHz, 'tone.low-frequency'],
+  ['lowBoostDb', 'Low boost', 'dB', 0.5, false, BOUNDS.toneLow, 'tone.low-boost'],
+  ['lowCutDb', 'Low cut', 'dB', 0.5, false, BOUNDS.toneLow, 'tone.low-cut'],
+  ['midHz', 'Mid frequency', 'Hz', 10, true, BOUNDS.toneMidHz, 'tone.mid-frequency'],
+  ['midDb', 'Mid', 'dB', 0.5, false, BOUNDS.toneMid, 'tone.mid'],
+  ['airHz', 'Air frequency', 'Hz', 100, true, BOUNDS.toneAirHz, 'tone.air-frequency'],
+  ['airDb', 'Air', 'dB', 0.5, false, BOUNDS.toneAir, 'tone.air'],
+];
+
+export function ToneEqEditor({ params, update, sampleRate }) {
+  const settings = params.toneEq;
+  return (
+    <div className="module-editor">
+      <div className="module-row">
+        <label className="toggle"><input type="checkbox" checked={settings.enabled} onChange={e => update(setField('toneEq', 'enabled', e.target.checked))} />Tone on</label><HelpTip id="tone.on" className="inline" />
+      </div>
+      <div className="transfer-graph" aria-label="Tone EQ response (configured)" role="img"><ToneThumbnail toneEq={settings} sampleRate={sampleRate} large /></div>
+      {TONE_FIELDS.map(([name, label, unit, step, log, [min, max], help]) => (
+        <ParamField key={name} label={label} unit={unit} min={min} max={max} step={step} value={settings[name]} log={log} help={help}
+          onChange={value => update(setField('toneEq', name, Math.min(max, Math.max(min, Number((Math.round(value / step) * step).toFixed(2))))), `tone-${name}`)} />
+      ))}
+      <p className="fine-print">Broad curves after the EQ and before the de-esser, the same for both channels. Low cut reaches higher than Low boost, so using both lifts the lowest notes and clears the range just above them. The curve runs from 20 Hz to 20 kHz, 15 dB up and down. No latency. An original design, not a model of any device.</p>
     </div>
   );
 }

@@ -48,6 +48,6 @@ export function dynamicBandDb(frequency, { type, frequency: centre, q }, gainDb,
 export function changedModules(params) {
   const defaults = defaultChain();
   const changed = {};
-  for (const name of ['eq', 'deEsser', 'compressor', 'space', 'limiter']) changed[name] = JSON.stringify(params[name]) !== JSON.stringify(defaults[name]);
+  for (const name of ['eq', 'toneEq', 'deEsser', 'compressor', 'space', 'limiter']) changed[name] = JSON.stringify(params[name]) !== JSON.stringify(defaults[name]);
   return changed;
 }

@@ -14,6 +14,7 @@ export const HELP_SECTIONS = [
   ['eq', 'EQ'],
   ['dynamics', 'Dynamics (compressor)'],
   ['deesser', 'De-esser'],
+  ['tone', 'Tone (broad EQ)'],
   ['limiter', 'Limiter'],
   ['space', 'Space (reverb)'],
   ['presets', 'Presets and settings files'],
@@ -58,6 +59,7 @@ const entries = [
   ['mixer.limiter', 'Limiter module', 'True-peak limiter; opens the Limiter editor.', 'The card shows the ceiling curve and the live gain reduction while playing.'],
   ['mixer.space', 'Space module', 'Stereo reverb; opens the Space editor.', 'The card shows the configured decay: pre-delay, the decay line, the faster high-frequency fall and the dry/wet balance.'],
   ['mixer.deesser', 'De-esser module', 'Turns down harsh S sounds; opens the De-esser editor.', 'The card shows the cut at full range from 1 to 20 kHz and the live gain reduction while playing.'],
+  ['mixer.tone', 'Tone module', 'Broad lows, mids and air with few controls; opens the Tone editor.', 'The card shows the configured response from 20 Hz to 20 kHz.'],
   ['mixer.window', 'Move window', 'Drag the title bar to move the editor; with the keyboard use the arrow keys here (Home resets).', 'Arrow keys move 16 px, Shift+arrow 64 px, Home puts the window back. Windows stay inside the browser window and keep their place when closed and reopened.'],
   // EQ
   ['eq.channels', 'EQ edit mode (Link / Left / Right)', 'Link edits both channels together; Left or Right edits one channel.', 'In Link mode every change applies to the same band of both channels. Choosing Left or Right switches to independent channels starting from the linked settings.'],
@@ -96,6 +98,15 @@ const entries = [
   ['deesser.range', 'Range', 'The most it ever takes away (dB).', 'A small range keeps loud S sounds from turning into a lisp.'],
   ['deesser.attack', 'Attack', 'How fast the cut starts (ms).', 'Short attacks catch the start of the S.'],
   ['deesser.release', 'Release', 'How fast the cut lets go (ms).', 'Long releases also dull what follows the S.'],
+  // Tone EQ
+  ['tone.on', 'Tone on', 'Switches the tone EQ on or off; off by default.', 'It works after the EQ and before the de-esser. Switching fades over 20 ms.'],
+  ['tone.low-frequency', 'Low frequency', 'Where the low boost and the low cut work, 20–200 Hz.', 'The cut reaches about three times higher than the boost.'],
+  ['tone.low-boost', 'Low boost', 'Lifts the lowest notes, broadly (dB).', 'Use it with Low cut to lift the bottom and clear the range just above it.'],
+  ['tone.low-cut', 'Low cut', 'Turns down the lows, reaching higher than the boost (dB).', 'With as much boost as cut, the lowest notes stay as they are and a dip remains above them.'],
+  ['tone.mid-frequency', 'Mid frequency', 'Centre of the wide mid curve, 300 Hz–6 kHz.', 'Voices and guitars gain presence around 2–4 kHz.'],
+  ['tone.mid', 'Mid', 'Boosts or cuts the mids with a wide curve (dB).', 'Positive values bring voices forward, negative values soften them.'],
+  ['tone.air-frequency', 'Air frequency', 'Where the high lift starts, 4–16 kHz.', 'At low sample rates it runs at no more than 0.45 × the sample rate.'],
+  ['tone.air', 'Air', 'Lifts the highest frequencies, broadly (dB).', 'It also lifts noise and S sounds; the de-esser comes after it.'],
   // Limiter
   ['limiter.on', 'Limiter on', 'Switches the true-peak limiter on or off.', 'With the limiter off, peaks above 0 dBFS can clip in the export.'],
   ['limiter.ceiling', 'Limiter ceiling', 'Limits peaks above the chosen ceiling (dBTP). Excessive limiting can reduce dynamics.', 'The limiter keeps true peaks (between samples, 8× detection) at or below the ceiling. −1.0 dBTP suits most streaming services; a lower ceiling adds headroom. It looks ahead 1.5 ms, so the output is slightly delayed and the original is delayed by the same amount for comparison.'],

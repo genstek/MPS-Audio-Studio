@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BOUNDS } from './dsp/chain-params.js';
+import { toneResponse } from './dsp/tone-eq.js';
 import { compressorOutputDb, deEsserGainDb, limiterOutputDb } from './previews.js';
 
 // Configured-state previews (LAS-63, LAS-64). Each graph is computed from the settings only, so it
@@ -122,6 +123,23 @@ export function DeEsserThumbnail({ deEsser, sampleRate, large = false }) {
     <svg className={`deesser-thumbnail${deEsser.enabled ? '' : ' is-bypassed'}`} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" preserveAspectRatio="none">
       <line className="preview-unity" x1={0} x2={width} y1={y(0)} y2={y(0)} />
       <line className="preview-marker" x1={x(detectHz)} x2={x(detectHz)} y1={0} y2={height} />
+      <path className="preview-line" d={path} />
+    </svg>
+  );
+}
+
+// Tone EQ: its response from 20 Hz to 20 kHz (at most 0.45 × the sample rate), ±15 dB.
+const TONE_KEYS = ['lowHz', 'lowBoostDb', 'lowCutDb', 'midHz', 'midDb', 'airHz', 'airDb'];
+export function ToneThumbnail({ toneEq, sampleRate = 48000, large = false }) {
+  const rate = sampleRate || 48000, top = Math.min(20000, 0.45 * rate);
+  const values = useEased(TONE_KEYS.map(key => (key.endsWith('Hz') ? Math.min(toneEq[key], top) : toneEq[key])));
+  const response = toneResponse(Object.fromEntries(TONE_KEYS.map((key, i) => [key, values[i]])), rate);
+  const width = large ? 320 : W, height = large ? 220 : H;
+  const y = gain => height / 2 - (Math.max(-15, Math.min(15, gain)) / 15) * (height / 2 - 6);
+  const path = Array.from({ length: 129 }, (_, i) => `${i ? 'L' : 'M'}${((i / 128) * width).toFixed(1)},${y(toneEq.enabled ? response(20 * (top / 20) ** (i / 128)) : 0).toFixed(1)}`).join('');
+  return (
+    <svg className={`tone-thumbnail${toneEq.enabled ? '' : ' is-bypassed'}`} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" preserveAspectRatio="none">
+      <line className="preview-unity" x1={0} x2={width} y1={y(0)} y2={y(0)} />
       <path className="preview-line" d={path} />
     </svg>
   );
