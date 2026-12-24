@@ -38,27 +38,30 @@ export function ExportDialog({ file, params, stems = [] }) {
   const source = file && hasStems ? pick : hasStems ? 'stems' : 'track';
   const stemMode = source === 'stems';
 
+  // Transport changes publish a new array even when every mix setting is unchanged.
+  const mixKey = stemMode ? JSON.stringify(stems.map(s => [s.id, s.sha256, s.offset, s.gainDb, s.pan, s.width, s.mute, s.solo, s.params])) : null;
+
   // A finished file belongs to one track and one set of settings; changing either discards it.
   useEffect(() => () => {
     job.current?.cancel();
     job.current = null;
-  }, [file, params, includeTail, targetRate, resampleOnly, bitDepth, stems, source]);
+  }, [file, params, includeTail, targetRate, resampleOnly, bitDepth, mixKey, source]);
   useEffect(() => () => { if (download) URL.revokeObjectURL(download.url); }, [download]);
 
   function run() {
     job.current?.cancel();
     setDownload(null);
     setState({ phase: 'running', stage: 'Starting…', fraction: 0 });
-    const current = startRender(stemMode ? null : file, stemMode ? { mode: 'stems', stems: snapshotStems(stems), params, bitDepth } : { mode: 'export', params, bitDepth, includeTail: includeTail && tailSeconds > 0 && !resampleOnly, targetSampleRate: targetRate, resampleOnly }, ({ stage, fraction }) => {
+    const current = startRender(stemMode ? null : file, stemMode ? { mode: 'stem-mix', stems: snapshotStems(stems), params, bitDepth } : { mode: 'export', params, bitDepth, includeTail: includeTail && tailSeconds > 0 && !resampleOnly, targetSampleRate: targetRate, resampleOnly }, ({ stage, fraction }) => {
       if (job.current === current) setState({ phase: 'running', stage, fraction });
     });
     job.current = current;
     current.result.then(({ report, bytes }) => {
       if (job.current !== current) return;
       job.current = null;
-      // Stem mode returns every file; the Master action keeps only the stereo mix (files[0]).
+      // The master-only worker returns a single file using the stem report format.
       const mix = stemMode ? { ...report.files[0], channelStability: report.channelStability, warnings: [], latencyCompensatedSamples: report.latencyCompensatedSamples, dither: bitDepth === 16 ? 'TPDF ±1 step' : 'None', converted: report.converted } : report;
-      setDownload({ url: URL.createObjectURL(new Blob([stemMode ? bytes[0] : bytes], { type: 'audio/wav' })), name: stemMode ? 'stem-mix.wav' : report.name, file, params, includeTail, targetRate, resampleOnly, bitDepth, stems, source });
+      setDownload({ url: URL.createObjectURL(new Blob([stemMode ? bytes[0] : bytes], { type: 'audio/wav' })), name: stemMode ? 'stem-mix.wav' : report.name, file, params, includeTail, targetRate, resampleOnly, bitDepth, mixKey, source });
       setState({ phase: 'done', report: mix });
     }, failure => {
       if (failure.name === 'AbortError') setState({ phase: 'cancelled' });
@@ -71,7 +74,7 @@ export function ExportDialog({ file, params, stems = [] }) {
     job.current = null;
   }
 
-  const fresh = download && download.file === file && download.params === params && download.includeTail === includeTail && download.targetRate === targetRate && download.resampleOnly === resampleOnly && download.bitDepth === bitDepth && download.stems === stems && download.source === source;
+  const fresh = download && download.file === file && download.params === params && download.includeTail === includeTail && download.targetRate === targetRate && download.resampleOnly === resampleOnly && download.bitDepth === bitDepth && download.mixKey === mixKey && download.source === source;
   const running = state.phase === 'running';
   const report = fresh && state.phase === 'done' ? state.report : null;
   const status = running ? state.stage : state.phase === 'cancelled' ? 'Export cancelled.' : report ? 'Export ready.' : state.phase === 'done' ? 'Settings changed since the export; export again.' : '';

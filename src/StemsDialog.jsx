@@ -1,3 +1,4 @@
+import { downloadBlob, snapshotStems } from './stem-mix.js';
 import { channelSummary } from './channel-summary.js';
 import React, { useRef, useState, useSyncExternalStore } from 'react';
 import { ListenSwitch } from './ListeningControls.jsx';
@@ -8,7 +9,6 @@ import { parsePresetFile } from './presets.js';
 import { startRender } from './render-client.js';
 import { MAX_AUDIO_FILE_LABEL } from './file-limits.js';
 import { MasterLevel } from './MasterLevel.jsx';
-import { downloadBlob, snapshotStems } from './stem-mix.js';
 import { matchStems, parseStemSession, serializeStemSession } from './stem-session-file.js';
 
 const download = downloadBlob;
