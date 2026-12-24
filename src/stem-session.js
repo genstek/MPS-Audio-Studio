@@ -124,7 +124,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
   function updateLevel(stem, kind) {
     const nodes = stem.sends[kind];
     if (!nodes) return;
-    if (context.currentTime < nodes.clearedAt) clearEchoes(stem, [kind]);
+    if (context.currentTime < (nodes.clearedAt ?? 0)) clearEchoes(stem, [kind]);
     else nodes.wet.gain.setTargetAtTime(levelOf(stem, kind), context.currentTime, GATE_RAMP_SECONDS / 3);
   }
 
@@ -198,7 +198,7 @@ export function createStemSession(context, output, { onEnded = () => {}, createD
         stem.starting[kind] ??= create[kind](context, settings).then(processor => ({ processor, sent: settings }));
         const { processor, sent } = await stem.starting[kind];
         if (!stems.includes(stem)) { processor.node.disconnect(); return; }
-        stem.sends[kind] ??= { processor, sent, connected: false, clearedAt: 0, send: new GainNode(context, { gain: stem[kind][amount] }), wet: new GainNode(context, { gain: levelOf(stem, kind) }) };
+        stem.sends[kind] ??= { processor, sent, connected: false, send: new GainNode(context, { gain: stem[kind][amount] }), wet: new GainNode(context, { gain: levelOf(stem, kind) }) };
       } catch {
         stem.starting[kind] = null;
         stem[kind] = { ...stem[kind], enabled: false };
