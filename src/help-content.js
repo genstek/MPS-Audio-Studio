@@ -16,6 +16,7 @@ export const HELP_SECTIONS = [
   ['deesser', 'De-esser'],
   ['tone', 'Tone (broad EQ)'],
   ['saturation', 'Saturation'],
+  ['bass', 'Bass'],
   ['limiter', 'Limiter'],
   ['space', 'Space (reverb)'],
   ['presets', 'Presets and settings files'],
@@ -62,6 +63,7 @@ const entries = [
   ['mixer.deesser', 'De-esser module', 'Turns down harsh S sounds; opens the De-esser editor.', 'The card shows the cut at full range from 1 to 20 kHz and the live gain reduction while playing.'],
   ['mixer.tone', 'Tone module', 'Broad lows, mids and air with few controls; opens the Tone editor.', 'The card shows the configured response from 20 Hz to 20 kHz.'],
   ['mixer.saturation', 'Saturation module', 'Adds harmonics to loud sound; opens the Saturation editor.', 'The card shows the configured curve: a sample going in and coming out.'],
+  ['mixer.bass', 'Bass module', 'Adds harmonics of the low end; opens the Bass editor.', 'The card shows the level of the harmonics by the frequency of their note, and the low cut.'],
   ['mixer.window', 'Move window', 'Drag the title bar to move the editor; with the keyboard use the arrow keys here (Home resets).', 'Arrow keys move 16 px, Shift+arrow 64 px, Home puts the window back. Windows stay inside the browser window and keep their place when closed and reopened.'],
   // EQ
   ['eq.channels', 'EQ edit mode (Link / Left / Right)', 'Link edits both channels together; Left or Right edits one channel.', 'In Link mode every change applies to the same band of both channels. Choosing Left or Right switches to independent channels starting from the linked settings.'],
@@ -106,6 +108,12 @@ const entries = [
   ['saturation.drive', 'Drive', 'How early the curve bends (dB).', 'Quiet sound keeps its level. More drive reaches further down, adds more harmonics and makes loud parts lower.'],
   ['saturation.mix', 'Mix', 'How much of the added sound is used, 0–100 %.', 'At 0 % the sound passes as it came. The delay is matched, so mixing does not cancel anything.'],
   ['saturation.output', 'Output', 'Level after the saturation (dB).', 'Use it to compare at the same loudness: louder often sounds better only because it is louder.'],
+  // Bass
+  ['bass.on', 'Bass on', 'Switches the bass enhancement on or off; off by default.', 'It works after the saturation and before Space. Switching fades over 20 ms. It adds no delay.'],
+  ['bass.frequency', 'Up to', 'Notes below this frequency get harmonics, 40–160 Hz.', 'Above it the effect falls by 24 dB per octave. Set it just above the lowest notes that small speakers lose.'],
+  ['bass.amount', 'Harmonics', 'How loud the added harmonics are, 0–100 %.', 'At 100 % they are together as loud as the note itself. They follow the level of the note and raise the peaks, so watch the limiter.'],
+  ['bass.balance', 'Second to third', 'Which harmonic is added: 0 % only the second, 100 % only the third.', 'The second is an octave above the note. The third lies higher, where small speakers play better.'],
+  ['bass.low-cut', 'Low cut', 'Takes out the deepest part after the harmonics are made (Hz); 0 is off.', 'This wins headroom, and the harmonics still tell the note. It falls by 12 dB per octave and shifts the phase of the low end like any such filter.'],
   // Tone EQ
   ['tone.on', 'Tone on', 'Switches the tone EQ on or off; off by default.', 'It works after the EQ and before the de-esser. Switching fades over 20 ms.'],
   ['tone.low-frequency', 'Low frequency', 'Where the low boost and the low cut work, 20–200 Hz.', 'The cut reaches about three times higher than the boost.'],

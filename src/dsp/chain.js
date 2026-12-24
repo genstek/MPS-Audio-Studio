@@ -1,3 +1,4 @@
+import { createBass } from './bass.js';
 import { BANDS_PER_CHANNEL, resolveForSampleRate, validateChain } from './chain-params.js';
 import { createDeEsser } from './de-esser.js';
 import { createDynamicBand } from './dynamic-band.js';
@@ -6,7 +7,7 @@ import { SATURATION_DELAY, createSaturation } from './saturation.js';
 import { toneBands } from './tone-eq.js';
 import { HALF, TAPS, interpolationBranches } from './true-peak.js';
 
-// The mastering chain (LAS-27): EQ → tone EQ → de-esser (#56) → compressor → saturation (#56) → space (LAS-64) → limiter, processed sample by sample with state
+// The mastering chain (LAS-27): EQ → tone EQ → de-esser (#56) → compressor → saturation → bass (#56) → space (LAS-64) → limiter, processed sample by sample with state
 // carried between blocks, so any block size gives the same output. The same code runs in the
 // AudioWorklet for preview (chain.worklet.js) and in renderChain() for offline export.
 //
@@ -182,6 +183,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
   // sidechain: detector high-pass states per channel, its cutoff, and its mix (0 = the detector hears the signal).
   const comp = { gainDb: 0, slowDb: 0, reductionDb: 0, mode: 'transparent', envelope: 0, sidechain: [{ s1: 0, s2: 0 }, { s1: 0, s2: 0 }], cutoff: 0, cutoffFor: -1, a1: 0, a2: 0, a3: 0, threshold: 0, ratio: 1, knee: 0, makeup: 0, attack: 0, release: 0, levelsSet: false };
   const saturation = createSaturation(sampleRate, channelCount);
+  const bass = createBass(sampleRate, channelCount);
   // Limiter state: per channel a history for the true-peak detector and two delay lines.
   const historyLength = TAPS + 1;
   const sums = new Float64Array(BRANCH_COUNT); // detector work area (no allocation per sample)
@@ -203,8 +205,8 @@ export function createChain(initialParams, sampleRate, channelCount) {
   // Processor mix: 0 = bypassed, 1 = processing; ramps linearly toward its target.
   // `listen` plays the de-esser's band instead of the signal. It is not a setting: only the live node can
   // switch it on (setListen), so no file, preset or export can carry it.
-  const mix = { eq: 0, toneEq: 0, deEsser: 0, listen: 0, compressor: 0, sidechain: 0, saturation: 0, space: 0, limiter: 0 };
-  const mixTarget = { eq: 0, toneEq: 0, deEsser: 0, listen: 0, compressor: 0, sidechain: 0, saturation: 0, space: 0, limiter: 0 };
+  const mix = { eq: 0, toneEq: 0, deEsser: 0, listen: 0, compressor: 0, sidechain: 0, saturation: 0, bass: 0, space: 0, limiter: 0 };
+  const mixTarget = { eq: 0, toneEq: 0, deEsser: 0, listen: 0, compressor: 0, sidechain: 0, saturation: 0, bass: 0, space: 0, limiter: 0 };
 
   const meters = { deEsserGainReductionDb: 0, compressorGainReductionDb: 0, limiterGainReductionDb: 0, nonFiniteInputs: 0, resets: 0 };
   let clock = 0; // samples processed so far: EQ ramp steps fall on the same samples for any block size
@@ -265,7 +267,9 @@ export function createChain(initialParams, sampleRate, channelCount) {
     // After full bypass the saturation starts with nothing added, at its new settings.
     if (mix.saturation === 0) saturation.restart();
     saturation.set(params.saturation, immediate || mix.saturation === 0);
-    for (const name of ['eq', 'toneEq', 'deEsser', 'compressor', 'saturation', 'space', 'limiter']) {
+    if (mix.bass === 0) bass.reset();
+    bass.set(params.bass, immediate || mix.bass === 0);
+    for (const name of ['eq', 'toneEq', 'deEsser', 'compressor', 'saturation', 'bass', 'space', 'limiter']) {
       mixTarget[name] = params[name].enabled ? 1 : 0;
       if (immediate) mix[name] = mixTarget[name];
     }
@@ -284,6 +288,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
     clearSpace(sp);
     deEsser.reset();
     saturation.reset();
+    bass.reset();
     comp.gainDb = comp.slowDb = comp.reductionDb = 0;
     comp.envelope = 0;
     for (const state of comp.sidechain) state.s1 = state.s2 = 0;
@@ -439,6 +444,14 @@ export function createChain(initialParams, sampleRate, channelCount) {
       l = saturation.dry[0] + (saturation.out[0] - saturation.dry[0]) * mix.saturation;
       if (channelCount === 2) r = saturation.dry[1] + (saturation.out[1] - saturation.dry[1]) * mix.saturation;
 
+      // ---- bass enhancement (skipped while off, so bypass is exact) ----
+      moveMix('bass');
+      if (mix.bass > 0) {
+        bass.process(l, r);
+        l += (bass.out[0] - l) * mix.bass;
+        if (channelCount === 2) r += (bass.out[1] - r) * mix.bass;
+      }
+
       // ---- space (reverb; skipped entirely while fully bypassed, so bypass is exact) ----
       moveMix('space');
       if (mix.space > 0 || mixTarget.space > 0) {
@@ -573,7 +586,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
       if (Math.abs(sp.lowpass[i]) < TINY) sp.lowpass[i] = 0;
     }
     for (const dynamic of dynamics) if (dynamic.active && !dynamic.settle()) healthy = false;
-    if (!saturation.settle()) healthy = false;
+    if (!saturation.settle() || !bass.settle()) healthy = false;
     for (const bands of [...eqBands, ...tone]) for (const band of bands) {
       if (!Number.isFinite(band.z1) || !Number.isFinite(band.z2)) healthy = false;
       if (Math.abs(band.z1) < TINY) band.z1 = 0;

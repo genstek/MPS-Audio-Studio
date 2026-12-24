@@ -251,7 +251,7 @@ const handlers = {
 
   unsupported(context) {
     const ids = ['multiband', 'automation'];
-    return reply('unsupported', 'That processor is not implemented in MPS yet, so I cannot offer it or pretend to apply it. Today the master chain has EQ, tone EQ, de-esser, compressor, saturation, Space and limiter; per-stem width is in the Stems mixer.', {
+    return reply('unsupported', 'That processor is not implemented in MPS yet, so I cannot offer it or pretend to apply it. Today the master chain has EQ, tone EQ, de-esser, compressor, saturation, bass enhancement, Space and limiter; per-stem width is in the Stems mixer.', {
       unsupported: ids.map(unsupportedItem),
       evidence: ['master-eq', 'master-compressor'].map(id => ({ kind: 'capability', label: CAPABILITIES[id].label, value: CAPABILITIES[id].where })),
     }, context);

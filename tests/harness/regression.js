@@ -40,7 +40,7 @@ export function runRegression({ rates = FIXTURE_RATES, fixtures = Object.keys(FI
           ceiling: params.limiter.enabled ? params.limiter.ceiling : null,
           broadband: BROADBAND.has(name),
           // A stereo reverb spreads a one-sided source into both channels by design (LAS-64).
-          silentRight: name === 'left-only' && preset !== 'space',
+          silentRight: name === 'left-only' && preset !== 'space' && preset !== 'bass', // these two add the same sound to both channels
         });
         result.findings.push(...findings.map(text => `${key}: ${text}`));
         result.renders[key] = metrics(channels, rate);

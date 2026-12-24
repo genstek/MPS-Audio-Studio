@@ -62,7 +62,13 @@ function saturation() {
   return validateChain({ ...defaultChain(), saturation: { enabled: true, curve: 'asymmetric', driveDb: 12, mix: 80, outputDb: 4 } });
 }
 
+// #56: the bass enhancement. Without its low cut: any high-pass turns the phase of the low end, which the check
+// for time shifts reads as a shift (tests/unit/bass.test.js checks the low cut with a click).
+function bass() {
+  return validateChain({ ...defaultChain(), bass: { enabled: true, frequency: 110, amount: 60, balance: 40, lowCutHz: 0 } });
+}
+
 export const PRESETS = {
   bypass: bypass(), default: defaultChain(), master: master(), independent: independent(), space: space(),
-  opto: compressorMode('opto'), fet: compressorMode('fet'), bus: compressorMode('bus'), deEsser: deEsser(), dynamicEq: dynamicEq(), toneEq: toneEq(), saturation: saturation(),
+  opto: compressorMode('opto'), fet: compressorMode('fet'), bus: compressorMode('bus'), deEsser: deEsser(), dynamicEq: dynamicEq(), toneEq: toneEq(), saturation: saturation(), bass: bass(),
 };
