@@ -4,6 +4,7 @@ import { DynamicsThumbnail, LimiterThumbnail, SpaceThumbnail } from './Processor
 import { HelpTip } from './HelpTip.jsx';
 import { ParamField } from './ParamField.jsx';
 import { GainReductionMeter } from './GainReductionMeter.jsx';
+import { LiveMeters } from './LiveMeters.jsx';
 
 // Compressor and limiter editors (LAS-28). Every control writes the chain settings the engine
 // plays and exports; nothing here is decorative.
@@ -46,6 +47,7 @@ export function CompressorEditor({ params, update, engine, active, hardware = fa
           onChange={value => update(setField('compressor', name, value), `compressor-${name}`)} />
       ))}
       </div>
+      <LiveMeters engine={engine} which="compressor" active={active} />
       <p className="fine-print">Feed-forward, stereo-linked (follows the louder channel). Attack and release are the times to reach 63 % of a level change.</p>
     </div>
   );
@@ -66,6 +68,7 @@ export function LimiterEditor({ params, update, engine, active, latency, sampleR
           onChange={value => update(setField('limiter', name, value), `limiter-${name}`)} />
       ))}
       </div>
+      <LiveMeters engine={engine} which="limiter" active={active} />
       <p className="fine-print">True-peak limiter (4× oversampled detection, 1.5 ms look-ahead). Latency{latency ? ` ${latency} samples (${((latency / sampleRate) * 1000).toFixed(1)} ms)` : ''}; the original is delayed by the same amount so the comparison lines up.</p>
     </div>
   );

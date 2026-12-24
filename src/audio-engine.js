@@ -74,6 +74,13 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
     monitor = createMonitor(context, masterDb);
   }
 
+  // Both output stages keep running, the idle one on silence. Only the one that is heard may speak, or
+  // its zeros would alternate with the readings of the other.
+  function forwardMeters(meters, fromStems) {
+    if (Boolean(stemSession?.playing()) !== fromStems && (output || !fromStems)) return;
+    meterListeners.forEach(listener => listener(meters));
+  }
+
   function superseded() {
     const error = new Error('A newer import replaced this one.');
     error.name = 'SupersededError';
@@ -179,7 +186,7 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
       if (stage !== output) {
         output?.dispose();
         output = stage;
-        output.onMeters(meters => meterListeners.forEach(listener => listener(meters)));
+        output.onMeters(meters => forwardMeters(meters, false));
         output.setListening(listening, audibleMatch());
       }
       return { duration: buffer.duration, channels: buffer.numberOfChannels, sampleRate: buffer.sampleRate };
@@ -343,7 +350,7 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
         } catch {
           throw new Error('Audio processing could not start. Reload the page and try again.');
         }
-        stemOutput.onMeters(meters => meterListeners.forEach(listener => listener(meters)));
+        stemOutput.onMeters(meters => forwardMeters(meters, true));
         stemOutput.setListening(listening, NO_MATCH);
       }
       stemSession ??= createStemSession(context, stemOutput, { createDelay: createStemDelay, createDepth: createStemDepth, onEnded: () => stemSession.onEnded?.() });
