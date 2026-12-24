@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BOUNDS, COMPRESSOR_MODES, DE_ESSER_MODES, SATURATION_CURVES, SPACE_PRESETS } from './dsp/chain-params.js';
-import { DeEsserThumbnail, DynamicsThumbnail, LimiterThumbnail, SaturationThumbnail, SpaceThumbnail, ToneThumbnail } from './ProcessorPreviews.jsx';
+import { BassThumbnail, DeEsserThumbnail, DynamicsThumbnail, LimiterThumbnail, SaturationThumbnail, SpaceThumbnail, ToneThumbnail } from './ProcessorPreviews.jsx';
 import { HelpTip } from './HelpTip.jsx';
 import { ParamField } from './ParamField.jsx';
 import { GainReductionMeter } from './GainReductionMeter.jsx';
@@ -185,6 +185,31 @@ export function SaturationEditor({ params, update }) {
           onChange={value => update(setField('saturation', name, Math.min(max, Math.max(min, Number((Math.round(value / step) * step).toFixed(2))))), `saturation-${name}`)} />
       ))}
       <p className="fine-print">Placed after the compressor and before Space. The curve rounds off loud sound, which adds harmonics; quiet sound keeps its level, so more drive makes loud parts lower and Output brings them back. The curve shows a sample going in, left to right, and coming out, bottom to top. Computed at 4 times the sample rate. Its delay is the same on or off and is compensated in exports. No wow, flutter or noise, and not a model of any device.</p>
+    </div>
+  );
+}
+
+// Bass enhancement (#56), after the saturation.
+const BASS_FIELDS = [
+  ['frequency', 'Up to', 'Hz', 1, BOUNDS.bassHz, 'bass.frequency'],
+  ['amount', 'Harmonics', '%', 1, BOUNDS.bassAmount, 'bass.amount'],
+  ['balance', 'Second to third', '%', 1, BOUNDS.bassBalance, 'bass.balance'],
+  ['lowCutHz', 'Low cut (0 is off)', 'Hz', 1, BOUNDS.bassLowCut, 'bass.low-cut'],
+];
+
+export function BassEditor({ params, update }) {
+  const settings = params.bass;
+  return (
+    <div className="module-editor">
+      <div className="module-row">
+        <label className="toggle"><input type="checkbox" checked={settings.enabled} onChange={e => update(setField('bass', 'enabled', e.target.checked))} />Bass on</label><HelpTip id="bass.on" className="inline" />
+      </div>
+      <div className="transfer-graph" aria-label="Level of low notes and of their added harmonics (configured)" role="img"><BassThumbnail bass={settings} large /></div>
+      {BASS_FIELDS.map(([name, label, unit, step, [min, max], help]) => (
+        <ParamField key={name} label={label} unit={unit} min={min} max={max} step={step} value={settings[name]} help={help}
+          onChange={value => update(setField('bass', name, Math.min(max, Math.max(min, Math.round(value)))), `bass-${name}`)} />
+      ))}
+      <p className="fine-print">Placed after the saturation and before Space. It adds the second and third harmonic of the low notes, so that they can be followed on speakers that do not play them. The graph shows notes from 20 to 300 Hz, left to right: blue is the note itself, yellow its second harmonic, dashed its third, from 0 down to −36 dB. The harmonics are the same in both channels. They raise the peaks; the low cut wins headroom back. No delay.</p>
     </div>
   );
 }

@@ -22,6 +22,7 @@ async function renderBothWays(page, { channels, sampleRate, seconds, settings })
     }
     if (params.DE_ESSER_MODES.includes(settings)) chainParams = params.validateChain({ ...chainParams, deEsser: { ...chainParams.deEsser, enabled: true, mode: settings, thresholdDb: -40, rangeDb: 12 } });
     if (settings.startsWith('saturation-')) chainParams = params.validateChain({ ...chainParams, saturation: { enabled: true, curve: settings.slice(11), driveDb: 14, mix: 80, outputDb: 5 } });
+    if (settings === 'bass') chainParams = params.validateChain({ ...chainParams, bass: { enabled: true, frequency: 140, amount: 70, balance: 40, lowCutHz: 40 } });
     if (settings === 'tone') chainParams = params.validateChain({ ...chainParams, toneEq: { enabled: true, lowHz: 60, lowBoostDb: 8, lowCutDb: 5, midHz: 2500, midDb: 4, airHz: 10000, airDb: 8 } });
     if (settings.startsWith('dynamic-')) {
       const band = (index, type, frequency, dynamic) => { chainParams = params.editBand(chainParams, 'left', index, { enabled: true, type, frequency, dynamic: { ...params.defaultBandDynamic(), enabled: true, stereo: settings.slice(8), ...dynamic } }); };
@@ -34,7 +35,7 @@ async function renderBothWays(page, { channels, sampleRate, seconds, settings })
     const offline = renderChain(chainParams, input, sampleRate);
     // How far the moving bands take the sound from the same bands at rest.
     let moved = 0;
-    if (settings === 'tone' || settings.startsWith('saturation-')) renderChain(params.defaultChain(), input, sampleRate).channels.forEach((channel, c) => channel.forEach((v, n) => { moved = Math.max(moved, Math.abs(v - offline.channels[c][n])); }));
+    if (settings === 'tone' || settings === 'bass' || settings.startsWith('saturation-')) renderChain(params.defaultChain(), input, sampleRate).channels.forEach((channel, c) => channel.forEach((v, n) => { moved = Math.max(moved, Math.abs(v - offline.channels[c][n])); }));
     if (settings.startsWith('dynamic-')) {
       const still = renderChain(params.validateChain({ ...chainParams, eq: { ...chainParams.eq, left: chainParams.eq.left.map(b => ({ ...b, dynamic: undefined })), right: chainParams.eq.right.map(b => ({ ...b, dynamic: undefined })) } }), input, sampleRate);
       offline.channels.forEach((channel, c) => channel.forEach((v, n) => { moved = Math.max(moved, Math.abs(v - still.channels[c][n])); }));
@@ -108,6 +109,16 @@ for (const [channels, sampleRate, saturation] of [[2, 44100, 'symmetric'], [1, 4
   test(`#56: the ${saturation} saturation sounds the same live and offline (${channels} ch, ${sampleRate} Hz)`, async ({ page }) => {
     await page.goto('/');
     const result = await renderBothWays(page, { channels, sampleRate, seconds: 2, settings: `saturation-${saturation}` });
+    expect(result.moved).toBeGreaterThan(0.02); // it was working
+    expect(result.latency).toBe(result.offlineLatency);
+    expect(result.largest).toBeLessThanOrEqual(1e-6);
+  });
+}
+
+for (const [channels, sampleRate] of [[2, 44100], [1, 48000], [2, 96000]]) {
+  test(`#56: the bass enhancement sounds the same live and offline (${channels} ch, ${sampleRate} Hz)`, async ({ page }) => {
+    await page.goto('/');
+    const result = await renderBothWays(page, { channels, sampleRate, seconds: 2, settings: 'bass' });
     expect(result.moved).toBeGreaterThan(0.02); // it was working
     expect(result.latency).toBe(result.offlineLatency);
     expect(result.largest).toBeLessThanOrEqual(1e-6);

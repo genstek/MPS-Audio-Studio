@@ -73,7 +73,7 @@ Proposed per-module parameter slices (bounds to be fixed in each issue and added
 - **deEsser**: `{ detectHz, detectQ, thresholdDb, rangeDb, attackMs, releaseMs, mode: 'wideband'|'split', listen: boolean }`. `listen` is the sidechain audition and is a monitoring mode that must never reach export.
 - **compressor.mode**: `'transparent'|'opto'|'fet'|'bus'` plus `sidechainHpHz`. Each mode defined by documented, *measurable* differences (e.g. program-dependent release curve, attack law, detector, ratio law), characterised by `characterize:chain`. Names describe behaviour, not hardware models.
 - **saturation**: `{ enabled, curve, driveDb, mix, outputDb }`; always 4× oversampled, because a choice would change the chain's delay; measured alias rejection; wow/flutter/noise omitted until a later slice and **off by default** when added.
-- **bass / multiband**: crossover phase and latency documented; linear-phase vs minimum-phase decision recorded in an ADR before implementation.
+- **bass / multiband**: no split of the sound and no delay, minimum-phase filters; decided in [ADR-006](ADR-006-low-end-and-multiband.md). Bass: `{ enabled, frequency, amount, balance, lowCutHz }`.
 
 Monitoring (item 5) is a read-only consumer: worklet posts GR, momentary/short-term LUFS (BS.1770 K-weighting, same maths as `loudness.js`), true peak, and correlation at a fixed rate. It does not alter audio. Needs a streaming variant of the loudness code that is tested against the existing offline implementation on the same fixtures.
 
@@ -94,7 +94,7 @@ Each row is intended to be its own issue and PR. Nothing below is created yet (s
 | 8 | Tone EQ | 1 | **Done** (item 2): chain schema v6, described and measured in [TONE_EQ.md](audio-engineering/TONE_EQ.md) |
 | 9 | Skin separation (tokens + skin switch, no DSP) | independent; before more UI-heavy slices | UI |
 | 10 | Saturation | 1, 5 | **Done** (item 6): chain schema v7, described and measured in [SATURATION.md](audio-engineering/SATURATION.md). No wow, flutter or noise. The chain's delay grew by 54 samples, the same on or off |
-| 11 | Bass enhancement / multiband (ADR first) | 1, 10 | P2 (item 7) |
+| 11 | Bass enhancement / multiband ([ADR-006](ADR-006-low-end-and-multiband.md)) | 1, 10 | Bass enhancement **done** (item 7): chain schema v8, described and measured in [BASS.md](audio-engineering/BASS.md). Multiband: next |
 | 12 | Timeline / sequencing / batch export / metadata / export verification | 2 | P3 (item 8) |
 | 13 | Native AU/VST3 feasibility study (document only; ADR-004 context) | — | P3 (item 9) |
 

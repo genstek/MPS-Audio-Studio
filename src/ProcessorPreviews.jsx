@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { bassResponse } from './dsp/bass.js';
 import { BOUNDS } from './dsp/chain-params.js';
 import { asymmetryOf, saturationCurve } from './dsp/saturation.js';
 import { toneResponse } from './dsp/tone-eq.js';
@@ -157,6 +158,24 @@ export function SaturationThumbnail({ saturation, large = false }) {
     <svg className={`saturation-thumbnail${saturation.enabled ? '' : ' is-bypassed'}`} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" preserveAspectRatio="none">
       <line className="preview-unity" x1={0} x2={width} y1={y(-1)} y2={y(1)} />
       <path className="preview-line" d={path} />
+    </svg>
+  );
+}
+
+// Bass: by the frequency of a note, 20 to 300 Hz, how loud it stays and how loud its two harmonics are (0 to −36 dB).
+export function BassThumbnail({ bass, large = false }) {
+  const [frequency, amount, balance, lowCutHz] = useEased([bass.frequency, bass.amount, bass.balance, bass.lowCutHz]);
+  const width = large ? 320 : W, height = large ? 220 : H;
+  const y = db => 4 - (Math.max(-36, db) / 36) * (height - 8);
+  const points = Array.from({ length: 61 }, (_, i) => bassResponse({ frequency, amount, balance, lowCutHz }, 20 * 15 ** (i / 60)));
+  const path = name => points.map((point, i) => `${i ? 'L' : 'M'}${((i / 60) * width).toFixed(1)},${y(point[name]).toFixed(1)}`).join('');
+  return (
+    <svg className={`bass-thumbnail${bass.enabled ? '' : ' is-bypassed'}`} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" preserveAspectRatio="none">
+      {bass.enabled ? <>
+        <path className="preview-line" d={path('toneDb')} />
+        <path className="preview-line is-second" d={path('secondDb')} />
+        <path className="preview-line is-third" d={path('thirdDb')} />
+      </> : <line className="preview-unity" x1={0} x2={width} y1={y(0)} y2={y(0)} />}
     </svg>
   );
 }
