@@ -6,7 +6,7 @@ const COALESCE_MS = 600;
 
 // The history is one timeline for the whole chain, so the buttons say which module the next step
 // belongs to (LAS-175): the modules whose settings differ between two states of the chain.
-const MODULE_NAMES = { eq: 'EQ', toneEq: 'Tone', deEsser: 'De-esser', compressor: 'Dynamics', saturation: 'Saturation', bass: 'Bass', limiter: 'Limiter', space: 'Space' };
+const MODULE_NAMES = { eq: 'EQ', toneEq: 'Tone', deEsser: 'De-esser', multiband: 'Multiband', compressor: 'Dynamics', saturation: 'Saturation', bass: 'Bass', limiter: 'Limiter', space: 'Space' };
 export function modulesBetween(a, b) {
   if (!a || !b) return [];
   return Object.keys(MODULE_NAMES).filter(key => a[key] !== b[key] && JSON.stringify(a[key]) !== JSON.stringify(b[key])).map(key => MODULE_NAMES[key]);

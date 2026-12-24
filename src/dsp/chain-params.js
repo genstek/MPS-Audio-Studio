@@ -9,14 +9,16 @@
 // Version 6 adds the tone EQ after the EQ, switched off in earlier settings.
 // Version 7 adds the saturation after the compressor, switched off in earlier settings.
 // Version 8 adds the bass enhancement after the saturation, switched off in earlier settings.
+// Version 9 adds the multiband compressor in front of the compressor, switched off in earlier settings.
 export const CHAIN_SCHEMA = 'mps-chain';
-export const CHAIN_VERSION = 8;
-export const CHAIN_ORDER = ['eq', 'toneEq', 'deEsser', 'compressor', 'saturation', 'bass', 'space', 'limiter'];
+export const CHAIN_VERSION = 9;
+export const CHAIN_ORDER = ['eq', 'toneEq', 'deEsser', 'multiband', 'compressor', 'saturation', 'bass', 'space', 'limiter'];
 const CHAIN_ORDER_V1 = ['eq', 'compressor', 'limiter'];
 const CHAIN_ORDER_V2 = ['eq', 'compressor', 'space', 'limiter']; // also version 3
 const CHAIN_ORDER_V4 = ['eq', 'deEsser', 'compressor', 'space', 'limiter']; // also version 5
 const CHAIN_ORDER_V6 = ['eq', 'toneEq', 'deEsser', 'compressor', 'space', 'limiter'];
 const CHAIN_ORDER_V7 = ['eq', 'toneEq', 'deEsser', 'compressor', 'saturation', 'space', 'limiter'];
+const CHAIN_ORDER_V8 = ['eq', 'toneEq', 'deEsser', 'compressor', 'saturation', 'bass', 'space', 'limiter'];
 export const BANDS_PER_CHANNEL = 24;
 // What each mode does is described and measured in docs/audio-engineering/COMPRESSOR_MODES.md.
 export const COMPRESSOR_MODES = ['transparent', 'opto', 'fet', 'bus'];
@@ -59,6 +61,13 @@ export const BOUNDS = {
   bassAmount: [0, 100], // %, level of the harmonics; at 100 they are as loud as their note
   bassBalance: [0, 100], // %, 0 is only the second harmonic, 100 only the third
   bassLowCut: [0, 80], // Hz, 0 is off
+  multibandLowHz: [60, 500], // Hz, between low and mid
+  multibandHighHz: [1000, 10000], // Hz, between mid and high; at run time also at most 0.45 × sample rate
+  multibandThreshold: [-60, 0], // dBFS, level of the band
+  multibandRatio: [1, 10],
+  multibandAttack: [1, 200], // ms
+  multibandRelease: [10, 2000], // ms
+  multibandGain: [-12, 12], // dB, set gain of a band
   mix: [0, 100], // % wet (Space, saturation)
   preDelay: [0, 200], // ms
   decay: [0.2, 10], // s, time for the reverb to fall by 60 dB (RT60) at low frequencies
@@ -82,6 +91,13 @@ export const SATURATION_CURVES = ['symmetric', 'asymmetric'];
 export const defaultSaturation = () => ({ enabled: false, curve: 'symmetric', driveDb: 6, mix: 100, outputDb: 0 });
 // What the bass enhancement does is described and measured in docs/audio-engineering/BASS.md.
 export const defaultBass = () => ({ enabled: false, frequency: 90, amount: 30, balance: 50, lowCutHz: 0 });
+// What the multiband compressor does is described and measured in docs/audio-engineering/MULTIBAND.md.
+export const defaultMultiband = () => ({
+  enabled: false, lowHz: 120, highHz: 4000,
+  low: { thresholdDb: -24, ratio: 2, attackMs: 30, releaseMs: 200, gainDb: 0 },
+  mid: { thresholdDb: -24, ratio: 2, attackMs: 15, releaseMs: 150, gainDb: 0 },
+  high: { thresholdDb: -30, ratio: 2, attackMs: 5, releaseMs: 80, gainDb: 0 },
+});
 export const DE_ESSER_MODES = ['split', 'wideband'];
 export const defaultDeEsser = () => ({ enabled: false, mode: 'split', detectHz: 6500, detectQ: 1, thresholdDb: -30, rangeDb: 6, attackMs: 1, releaseMs: 80 });
 export const defaultSpace = () => ({ enabled: false, mix: 20, preDelay: 20, decay: 1.8, damping: 40 });
@@ -115,7 +131,12 @@ const MIGRATIONS = {
   // v7 → v8 (#56): the bass enhancement is added, switched off.
   7: params => {
     checkOrder(params.order, CHAIN_ORDER_V7);
-    return { ...params, version: 8, order: [...CHAIN_ORDER], bass: defaultBass() };
+    return { ...params, version: 8, order: [...CHAIN_ORDER_V8], bass: defaultBass() };
+  },
+  // v8 → v9 (#56): the multiband compressor is added, switched off.
+  8: params => {
+    checkOrder(params.order, CHAIN_ORDER_V8);
+    return { ...params, version: 9, order: [...CHAIN_ORDER], multiband: defaultMultiband() };
   },
 };
 
@@ -144,6 +165,7 @@ export function defaultChain() {
     eq: { enabled: true, mode: 'link', left: defaultBands(), right: defaultBands() },
     toneEq: defaultToneEq(),
     deEsser: defaultDeEsser(),
+    multiband: defaultMultiband(),
     compressor: { enabled: false, threshold: -18, ratio: 2, attack: 10, release: 150, knee: 6, makeup: 0, detector: 'peak', ...COMPRESSOR_V3 },
     saturation: defaultSaturation(),
     bass: defaultBass(),
@@ -222,6 +244,17 @@ export function validateChain(input) {
   const eq = object(params.eq, 'EQ');
   const toneEq = object(params.toneEq, 'Tone EQ');
   const deEsser = object(params.deEsser, 'De-esser');
+  const multiband = object(params.multiband, 'Multiband');
+  const multibandBand = (name, label) => {
+    const band = object(multiband[name], `Multiband ${label}`);
+    return {
+      thresholdDb: number(band.thresholdDb, BOUNDS.multibandThreshold, `Multiband ${label} threshold`),
+      ratio: number(band.ratio, BOUNDS.multibandRatio, `Multiband ${label} ratio`),
+      attackMs: number(band.attackMs, BOUNDS.multibandAttack, `Multiband ${label} attack`),
+      releaseMs: number(band.releaseMs, BOUNDS.multibandRelease, `Multiband ${label} release`),
+      gainDb: number(band.gainDb, BOUNDS.multibandGain, `Multiband ${label} gain`),
+    };
+  };
   const compressor = object(params.compressor, 'Compressor');
   const saturation = object(params.saturation, 'Saturation');
   const bass = object(params.bass, 'Bass');
@@ -256,6 +289,14 @@ export function validateChain(input) {
       rangeDb: number(deEsser.rangeDb, BOUNDS.rangeDb, 'De-esser range'),
       attackMs: number(deEsser.attackMs, BOUNDS.deEsserAttack, 'De-esser attack'),
       releaseMs: number(deEsser.releaseMs, BOUNDS.deEsserRelease, 'De-esser release'),
+    },
+    multiband: {
+      enabled: boolean(multiband.enabled, 'Multiband enabled'),
+      lowHz: number(multiband.lowHz, BOUNDS.multibandLowHz, 'Multiband low crossover'),
+      highHz: number(multiband.highHz, BOUNDS.multibandHighHz, 'Multiband high crossover'),
+      low: multibandBand('low', 'low'),
+      mid: multibandBand('mid', 'mid'),
+      high: multibandBand('high', 'high'),
     },
     compressor: {
       enabled: boolean(compressor.enabled, 'Compressor enabled'),
@@ -338,7 +379,12 @@ export function resolveForSampleRate(params, sampleRate) {
     if (toneEq.enabled) warnings.push(`The tone EQ ${label} frequency of ${toneEq[key]} Hz is above ${limit} Hz for ${sampleRate} Hz audio; it runs at ${limit} Hz.`);
     toneEq = { ...toneEq, [key]: limit };
   }
-  return { params: { ...params, toneEq, deEsser, eq: { ...params.eq, left: clamp(params.eq.left, 'left'), right: clamp(params.eq.right, 'right') } }, warnings };
+  let { multiband } = params;
+  if (multiband.highHz > limit) {
+    if (multiband.enabled) warnings.push(`The multiband high crossover of ${multiband.highHz} Hz is above ${limit} Hz for ${sampleRate} Hz audio; it runs at ${limit} Hz.`);
+    multiband = { ...multiband, highHz: limit };
+  }
+  return { params: { ...params, toneEq, deEsser, multiband, eq: { ...params.eq, left: clamp(params.eq.left, 'left'), right: clamp(params.eq.right, 'right') } }, warnings };
 }
 
 // Edits one band. In Link mode an edit applies to the same band of both channels, so the two sets

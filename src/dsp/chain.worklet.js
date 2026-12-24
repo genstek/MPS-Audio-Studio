@@ -14,6 +14,7 @@ class ChainProcessor extends AudioWorkletProcessor {
     this.chain = createChain(processorOptions.params, sampleRate, processorOptions.channelCount);
     this.meterEvery = Math.round(METER_INTERVAL_SECONDS * sampleRate);
     this.sinceMeter = 0;
+    this.multibandLow = this.multibandMid = this.multibandHigh = 0;
     this.deEsserPeak = 0;
     this.compressorPeak = 0;
     this.limiterPeak = 0;
@@ -47,17 +48,22 @@ class ChainProcessor extends AudioWorkletProcessor {
     const frames = output[0].length;
     this.chain.process(inputs[0], output, frames);
     if (!this.sendMeters) return true;
-    const { deEsserGainReductionDb, compressorGainReductionDb, limiterGainReductionDb } = this.chain.meters;
+    const { deEsserGainReductionDb, multibandLowGainReductionDb, multibandMidGainReductionDb, multibandHighGainReductionDb, compressorGainReductionDb, limiterGainReductionDb } = this.chain.meters;
     this.deEsserPeak = Math.max(this.deEsserPeak, deEsserGainReductionDb);
+    this.multibandLow = Math.max(this.multibandLow, multibandLowGainReductionDb);
+    this.multibandMid = Math.max(this.multibandMid, multibandMidGainReductionDb);
+    this.multibandHigh = Math.max(this.multibandHigh, multibandHighGainReductionDb);
     this.compressorPeak = Math.max(this.compressorPeak, compressorGainReductionDb);
     this.limiterPeak = Math.max(this.limiterPeak, limiterGainReductionDb);
     this.reading = this.output.process(output, frames) ?? this.reading;
     this.sinceMeter += frames;
     if (this.sinceMeter >= this.meterEvery) {
-      this.port.postMessage({ type: 'meters', deEsserGainReductionDb: this.deEsserPeak, compressorGainReductionDb: this.compressorPeak, limiterGainReductionDb: this.limiterPeak, dynamicGains: this.chain.dynamicGains, output: this.reading });
+      const { multibandLow: low, multibandMid: mid, multibandHigh: high } = this;
+      this.port.postMessage({ type: 'meters', deEsserGainReductionDb: this.deEsserPeak, multibandGainReductionDb: Math.max(low, mid, high), multibandLowGainReductionDb: low, multibandMidGainReductionDb: mid, multibandHighGainReductionDb: high, compressorGainReductionDb: this.compressorPeak, limiterGainReductionDb: this.limiterPeak, dynamicGains: this.chain.dynamicGains, output: this.reading });
       this.reading = null;
       this.sinceMeter = 0;
       this.deEsserPeak = 0;
+      this.multibandLow = this.multibandMid = this.multibandHigh = 0;
       this.compressorPeak = 0;
       this.limiterPeak = 0;
     }

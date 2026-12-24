@@ -68,7 +68,13 @@ function bass() {
   return validateChain({ ...defaultChain(), bass: { enabled: true, frequency: 110, amount: 60, balance: 40, lowCutHz: 0 } });
 }
 
+// #56: the multiband compressor, working in all three bands.
+function multiband() {
+  const { multiband: settings, ...rest } = defaultChain();
+  return validateChain({ ...rest, multiband: { ...settings, enabled: true, low: { ...settings.low, thresholdDb: -36, ratio: 3, gainDb: 2 }, mid: { ...settings.mid, thresholdDb: -36 }, high: { ...settings.high, thresholdDb: -44, ratio: 4, gainDb: 1 } } });
+}
+
 export const PRESETS = {
   bypass: bypass(), default: defaultChain(), master: master(), independent: independent(), space: space(),
-  opto: compressorMode('opto'), fet: compressorMode('fet'), bus: compressorMode('bus'), deEsser: deEsser(), dynamicEq: dynamicEq(), toneEq: toneEq(), saturation: saturation(), bass: bass(),
+  opto: compressorMode('opto'), fet: compressorMode('fet'), bus: compressorMode('bus'), deEsser: deEsser(), dynamicEq: dynamicEq(), toneEq: toneEq(), saturation: saturation(), bass: bass(), multiband: multiband(),
 };

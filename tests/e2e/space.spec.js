@@ -60,7 +60,7 @@ test('LAS-64: the Space editor switches the reverb on, applies presets and value
   const download = page.waitForEvent('download');
   await settings.getByRole('link', { name: 'Download settings (.json)' }).click();
   const saved = JSON.parse(readFileSync(await (await download).path(), 'utf8'));
-  expect(saved).toMatchObject({ schema: 'mps-chain', version: 8, order: ['eq', 'toneEq', 'deEsser', 'compressor', 'saturation', 'bass', 'space', 'limiter'], space: { enabled: true, mix: 35, preDelay: 30, decay: 2.6, damping: 35 } });
+  expect(saved).toMatchObject({ schema: 'mps-chain', version: 9, order: ['eq', 'toneEq', 'deEsser', 'multiband', 'compressor', 'saturation', 'bass', 'space', 'limiter'], space: { enabled: true, mix: 35, preDelay: 30, decay: 2.6, damping: 35 } });
 });
 
 test('LAS-64: with Space on, reverb is measurable at the speakers after the tone stops; with Space off the silence stays silent', async ({ page }) => {

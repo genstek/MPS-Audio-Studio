@@ -1,0 +1,433 @@
+{
+  "schema": "mps-chain",
+  "version": 8,
+  "order": [
+    "eq",
+    "toneEq",
+    "deEsser",
+    "compressor",
+    "saturation",
+    "bass",
+    "space",
+    "limiter"
+  ],
+  "eq": {
+    "enabled": true,
+    "mode": "independent",
+    "left": [
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 30,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 39.42,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 51.79,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 68.05,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": true,
+        "type": "bell",
+        "frequency": 250,
+        "gain": 4,
+        "q": 0.9,
+        "dynamic": {
+          "enabled": true,
+          "thresholdDb": -34,
+          "rangeDb": -7,
+          "attackMs": 8,
+          "releaseMs": 120,
+          "stereo": "link"
+        }
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 117.5,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 154.4,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 202.8,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 266.5,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 350.1,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 460,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 604.4,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 794.2,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 1043,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 1371,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 1801,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 2367,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 3110,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 4086,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 5369,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 7054,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 9268,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 12180,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 16000,
+        "gain": 0,
+        "q": 1
+      }
+    ],
+    "right": [
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 30,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 39.42,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 51.79,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 68.05,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 89.41,
+        "gain": 0,
+        "q": 1,
+        "dynamic": {
+          "enabled": true,
+          "thresholdDb": -34,
+          "rangeDb": -7,
+          "attackMs": 8,
+          "releaseMs": 120,
+          "stereo": "link"
+        }
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 117.5,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 154.4,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 202.8,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 266.5,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 350.1,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 460,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 604.4,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 794.2,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 1043,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 1371,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 1801,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 2367,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 3110,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 4086,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 5369,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": true,
+        "type": "high-shelf",
+        "frequency": 9000,
+        "gain": 3,
+        "q": 0.707
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 9268,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 12180,
+        "gain": 0,
+        "q": 1
+      },
+      {
+        "enabled": false,
+        "type": "bell",
+        "frequency": 16000,
+        "gain": 0,
+        "q": 1
+      }
+    ]
+  },
+  "toneEq": {
+    "enabled": true,
+    "lowHz": 70,
+    "lowBoostDb": 5,
+    "lowCutDb": 3,
+    "midHz": 1800,
+    "midDb": 2,
+    "airHz": 9000,
+    "airDb": 4
+  },
+  "deEsser": {
+    "enabled": true,
+    "mode": "split",
+    "detectHz": 7000,
+    "detectQ": 1.2,
+    "thresholdDb": -36,
+    "rangeDb": 8,
+    "attackMs": 2,
+    "releaseMs": 90
+  },
+  "compressor": {
+    "enabled": true,
+    "threshold": -24,
+    "ratio": 3,
+    "attack": 12,
+    "release": 180,
+    "knee": 6,
+    "makeup": 4,
+    "detector": "rms",
+    "mode": "bus",
+    "sidechainHpHz": 90
+  },
+  "saturation": {
+    "enabled": true,
+    "curve": "asymmetric",
+    "driveDb": 8,
+    "mix": 75,
+    "outputDb": 2
+  },
+  "bass": {
+    "enabled": true,
+    "frequency": 110,
+    "amount": 45,
+    "balance": 40,
+    "lowCutHz": 28
+  },
+  "space": {
+    "enabled": true,
+    "mix": 18,
+    "preDelay": 10,
+    "decay": 0.8,
+    "damping": 50
+  },
+  "limiter": {
+    "enabled": true,
+    "ceiling": -1,
+    "inputGain": 6,
+    "release": 100
+  }
+}

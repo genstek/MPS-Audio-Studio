@@ -29,7 +29,7 @@ Unknown fields are refused. So is any provider other than a connected one.
 | Compressor, Space, Limiter | yes | no (manual) |
 | Per-stem width (LAS-128) | yes | no (manual, Stems mixer) |
 | Export sample-rate conversion | yes | no (Export dialog) |
-| Master width / M-S, de-esser, dynamic EQ, multiband, automation | **no** | shown as "Planned · no processor available" (M5) |
+| Master width / M-S, de-esser, dynamic EQ, automation | **no** | shown as "Planned · no processor available" (M5) |
 | Per-section spectral and stereo analysis (original file) | yes | no (Analyze → Timeline) |
 
 ## Evidence and invalidation

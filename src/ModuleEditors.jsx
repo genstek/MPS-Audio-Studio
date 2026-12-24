@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BOUNDS, COMPRESSOR_MODES, DE_ESSER_MODES, SATURATION_CURVES, SPACE_PRESETS } from './dsp/chain-params.js';
-import { BassThumbnail, DeEsserThumbnail, DynamicsThumbnail, LimiterThumbnail, SaturationThumbnail, SpaceThumbnail, ToneThumbnail } from './ProcessorPreviews.jsx';
+import { BassThumbnail, DeEsserThumbnail, DynamicsThumbnail, LimiterThumbnail, MultibandThumbnail, SaturationThumbnail, SpaceThumbnail, ToneThumbnail } from './ProcessorPreviews.jsx';
 import { HelpTip } from './HelpTip.jsx';
 import { ParamField } from './ParamField.jsx';
 import { GainReductionMeter } from './GainReductionMeter.jsx';
@@ -185,6 +185,50 @@ export function SaturationEditor({ params, update }) {
           onChange={value => update(setField('saturation', name, Math.min(max, Math.max(min, Number((Math.round(value / step) * step).toFixed(2))))), `saturation-${name}`)} />
       ))}
       <p className="fine-print">Placed after the compressor and before Space. The curve rounds off loud sound, which adds harmonics; quiet sound keeps its level, so more drive makes loud parts lower and Output brings them back. The curve shows a sample going in, left to right, and coming out, bottom to top. Computed at 4 times the sample rate. Its delay is the same on or off and is compensated in exports. No wow, flutter or noise, and not a model of any device.</p>
+    </div>
+  );
+}
+
+// Multiband compressor (#56), before the compressor. The chosen band is only what the controls show.
+const MULTIBAND_NAMES = { low: 'Low', mid: 'Mid', high: 'High' };
+const CROSSOVER_FIELDS = [
+  ['lowHz', 'Low to mid', BOUNDS.multibandLowHz, 'multiband.low-crossover'],
+  ['highHz', 'Mid to high', BOUNDS.multibandHighHz, 'multiband.high-crossover'],
+];
+const MULTIBAND_FIELDS = [
+  ['thresholdDb', 'Threshold', 'dBFS', 0.5, false, BOUNDS.multibandThreshold, 'multiband.threshold'],
+  ['ratio', 'Ratio', ':1', 0.1, false, BOUNDS.multibandRatio, 'multiband.ratio'],
+  ['attackMs', 'Attack', 'ms', 1, true, BOUNDS.multibandAttack, 'multiband.attack'],
+  ['releaseMs', 'Release', 'ms', 1, true, BOUNDS.multibandRelease, 'multiband.release'],
+  ['gainDb', 'Gain', 'dB', 0.5, false, BOUNDS.multibandGain, 'multiband.gain'],
+];
+
+export function MultibandEditor({ params, update, engine, active, sampleRate }) {
+  const settings = params.multiband;
+  const [band, setBand] = useState('low');
+  const stepped = (value, step, [min, max]) => Math.min(max, Math.max(min, Number((Math.round(value / step) * step).toFixed(2))));
+  const setBandField = (name, value) => current => ({ ...current, multiband: { ...current.multiband, [band]: { ...current.multiband[band], [name]: value } } });
+  return (
+    <div className="module-editor">
+      <div className="module-row">
+        <label className="toggle"><input type="checkbox" checked={settings.enabled} onChange={e => update(setField('multiband', 'enabled', e.target.checked))} />Multiband on</label><HelpTip id="multiband.on" className="inline" />
+        {Object.entries(MULTIBAND_NAMES).map(([name, label]) => (
+          <span key={name} className="multiband-meter"><span aria-hidden="true">{label}</span><GainReductionMeter engine={engine} which={`multiband${label}`} label={`${label} band gain reduction`} active={active} /></span>
+        ))}
+      </div>
+      <div className="transfer-graph" aria-label="What the bands do to a steady sound at 0 dBFS (configured)" role="img"><MultibandThumbnail multiband={settings} sampleRate={sampleRate} large /></div>
+      {CROSSOVER_FIELDS.map(([name, label, bounds, help]) => (
+        <ParamField key={name} label={label} unit="Hz" min={bounds[0]} max={bounds[1]} step={1} value={settings[name]} log help={help}
+          onChange={value => update(setField('multiband', name, stepped(value, 1, bounds)), `multiband-${name}`)} />
+      ))}
+      <div className="module-row multiband-bands" role="group" aria-label="Band to edit">
+        {Object.entries(MULTIBAND_NAMES).map(([name, label]) => <button key={name} type="button" className="heading-button" aria-pressed={band === name} onClick={() => setBand(name)}>{label}</button>)}<HelpTip id="multiband.band" className="inline" />
+      </div>
+      {MULTIBAND_FIELDS.map(([name, label, unit, step, log, bounds, help]) => (
+        <ParamField key={`${band}-${name}`} label={`${MULTIBAND_NAMES[band]} ${label.toLowerCase()}`} unit={unit} min={bounds[0]} max={bounds[1]} step={step} value={settings[band][name]} log={log} help={help}
+          onChange={value => update(setBandField(name, stepped(value, step, bounds)), `multiband-${band}-${name}`)} />
+      ))}
+      <p className="fine-print">Placed after the de-esser and before the compressor. Each band is measured on its own and turned down above its threshold. The sound is not split: the gains are applied as broad shelves, so with no reduction it passes unchanged and nothing is delayed. Both channels get the same gain, set by the louder one. The graph, 20 Hz to 20 kHz and +12 to −24 dB, shows what happens to a steady sound at 0 dBFS in every band; the meters show what happens now.</p>
     </div>
   );
 }

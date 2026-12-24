@@ -21,7 +21,7 @@ export const PROJECT_SCHEMA = 'mps-project';
 export const PROJECT_VERSION = 1;
 export const PROJECT_FILE_LIMIT = 32 * 1024 * 1024; // settings only; 24 stems with full automation lanes take about 28 MiB
 export const PROJECT_EXTENSION = '.mps-project.json';
-const WINDOWS = ['eq', 'dynamics', 'limiter', 'space', 'deesser', 'tone', 'saturation', 'bass'];
+const WINDOWS = ['eq', 'dynamics', 'limiter', 'space', 'deesser', 'tone', 'saturation', 'bass', 'multiband'];
 
 export class ProjectFileError extends Error {}
 

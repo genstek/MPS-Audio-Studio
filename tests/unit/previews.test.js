@@ -42,9 +42,9 @@ describe('LAS-63 previews match the processors', () => {
   });
 
   test('"edited" marks exactly the modules that differ from the defaults', () => {
-    expect(changedModules(defaultChain())).toEqual({ eq: false, toneEq: false, deEsser: false, compressor: false, saturation: false, bass: false, space: false, limiter: false });
+    expect(changedModules(defaultChain())).toEqual({ eq: false, toneEq: false, deEsser: false, multiband: false, compressor: false, saturation: false, bass: false, space: false, limiter: false });
     const p = defaultChain();
     const edited = validateChain({ ...p, compressor: { ...p.compressor, enabled: true }, space: { ...p.space, mix: 30 } });
-    expect(changedModules(edited)).toEqual({ eq: false, toneEq: false, deEsser: false, compressor: true, saturation: false, bass: false, space: true, limiter: false });
+    expect(changedModules(edited)).toEqual({ eq: false, toneEq: false, deEsser: false, multiband: false, compressor: true, saturation: false, bass: false, space: true, limiter: false });
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { defaultChain, editBand, serializeChain, setEqMode, validateChain } from '../../src/dsp/chain-params.js';
+import { CHAIN_VERSION, defaultChain, editBand, serializeChain, setEqMode, validateChain } from '../../src/dsp/chain-params.js';
 import { atStrength } from '../../src/proposal.js';
 import { composeChain, defaultPreferences, parsePresetFile, PRESET_VERSION, PresetError, serializePreset, validatePreferences } from '../../src/presets.js';
 
@@ -25,7 +25,7 @@ describe('preset files', () => {
     expect(migratedFrom).toBeNull();
     expect(loaded).toEqual(preset);
     expect(loaded.chain.eq.mode).toBe('independent');
-    expect(loaded.chain.order).toEqual(['eq', 'toneEq', 'deEsser', 'compressor', 'saturation', 'bass', 'space', 'limiter']);
+    expect(loaded.chain.order).toEqual(['eq', 'toneEq', 'deEsser', 'multiband', 'compressor', 'saturation', 'bass', 'space', 'limiter']);
   });
 
   test('an LAS-28 settings file (mps-chain v1) is migrated into a preset, with Space off (LAS-64)', () => {
@@ -35,10 +35,10 @@ describe('preset files', () => {
     expect(migrated.chain.space.enabled).toBe(false);
   });
 
-  test('a current settings file (mps-chain v8) becomes a preset unchanged', () => {
+  test('a current settings file (mps-chain v9) becomes a preset unchanged', () => {
     const chain = { ...customChain(), space: { enabled: true, mix: 30, preDelay: 25, decay: 2.2, damping: 50 } };
     const { preset: migrated, migratedFrom } = parsePresetFile(serializeChain(chain), 'hall.json');
-    expect(migratedFrom).toBe('mps-chain v8 settings file');
+    expect(migratedFrom).toBe('mps-chain v9 settings file');
     expect(migrated.chain).toEqual(chain);
   });
 
@@ -52,7 +52,7 @@ describe('preset files', () => {
     broken.chain.eq.left = broken.chain.eq.left.slice(0, 23);
     expect(refused(JSON.stringify(broken))).toMatch(/^The preset's settings are invalid: /);
     expect(refused(JSON.stringify({ ...JSON.parse(serializePreset(preset)), version: 0 }))).toBe('The preset has no valid version.');
-    expect(refused(JSON.stringify({ ...JSON.parse(serializeChain(customChain())), version: 9 }))).toMatch(/^The preset's settings are invalid: .*newer/);
+    expect(refused(JSON.stringify({ ...JSON.parse(serializeChain(customChain())), version: CHAIN_VERSION + 1 }))).toMatch(/^The preset's settings are invalid: .*newer/);
   });
 });
 
