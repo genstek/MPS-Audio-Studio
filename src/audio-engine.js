@@ -359,6 +359,7 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
     // read from its header so the alignment policy can be explained.
     async addStem(file) {
       if (!stemSession) throw new Error('Open the stem session first.');
+      const session = stemSession;
       // Capacity is checked before anything is read, hashed, decoded or connected (LAS-254).
       if (stemSession.capacity().free <= 0) throw new Error(`A session holds up to ${stemSession.capacity().max} stems; remove one to add another.`);
       if (!/\.wav$/i.test(file.name)) throw new Error('Choose a WAV file.');
@@ -383,7 +384,9 @@ export function createAudioEngine(onEnded, { createOutput = createOutputStage, c
       } catch {
         throw new Error('Audio processing could not start for this stem.');
       }
-      return stemSession.add(decoded, { name: file.name, sampleRate: header.sampleRate, channels: header.channels, file, sha256, params }, chain);
+      // A new or opened project may have replaced the session meanwhile; the stem is not for that one.
+      if (stemSession !== session) throw new Error('The stem session was closed while this file was loading.');
+      return session.add(decoded, { name: file.name, sampleRate: header.sampleRate, channels: header.channels, file, sha256, params }, chain);
     },
     // Starts the stems together; single-track playback and any comparison stop first.
     async playStems() {

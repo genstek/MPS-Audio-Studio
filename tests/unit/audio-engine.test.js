@@ -576,6 +576,23 @@ test('LAS-34: a stem that is not a decodable WAV is refused with a reason', asyn
   expect(engine.stemSession().stems()).toEqual([]);
 });
 
+test('LAS-254: a stem still loading when the session is replaced is not added to the new one', async () => {
+  const { makeWav } = await import('../fixtures/wav.js');
+  stubNodes();
+  const { engine, context } = setup();
+  await engine.openStems();
+  const wav = makeWav({ seconds: 1, channels: 1 });
+  let decoded;
+  context.decodeAudioData = vi.fn(() => new Promise(resolve => { decoded = resolve; }));
+  const loading = engine.addStem({ name: 'old.wav', size: wav.length, arrayBuffer: async () => wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength) });
+  await vi.waitFor(() => expect(context.decodeAudioData).toHaveBeenCalled());
+  engine.clearStems();
+  await engine.openStems();
+  decoded({ duration: 1, numberOfChannels: 1, sampleRate: 44100 });
+  await expect(loading).rejects.toThrow('closed while this file was loading');
+  expect(engine.stemSession().stems()).toEqual([]);
+});
+
 test('LAS-35: each stem gets its own chain, bypassed and sized to its channels; new settings reach its live node', async () => {
   const { makeWav } = await import('../fixtures/wav.js');
   const { bypassChain } = await import('../../src/dsp/stem-render.js');

@@ -45,19 +45,21 @@ test('LAS-254: a file that fails to load leaves its place to the next one, and e
   await expect(alert).not.toContainText('Capacity reached');
 });
 
+// Decoding waits for window.releaseDecoding(), so what a test does next always overlaps the load.
+const installDecodeGate = page => page.addInitScript(() => {
+  const decode = BaseAudioContext.prototype.decodeAudioData;
+  let gate = Promise.resolve();
+  window.decodeCalls = 0;
+  window.holdDecoding = () => { gate = new Promise(resolve => { window.releaseDecoding = resolve; }); };
+  BaseAudioContext.prototype.decodeAudioData = async function (...args) {
+    window.decodeCalls += 1;
+    await gate;
+    return decode.apply(this, args);
+  };
+});
+
 test('LAS-254: files chosen while others are loading wait, keep their order and respect the capacity', async ({ page }) => {
-  // Decoding waits for window.releaseDecoding(), so the second selection always overlaps the first.
-  await page.addInitScript(() => {
-    const decode = BaseAudioContext.prototype.decodeAudioData;
-    let gate = Promise.resolve();
-    window.decodeCalls = 0;
-    window.holdDecoding = () => { gate = new Promise(resolve => { window.releaseDecoding = resolve; }); };
-    BaseAudioContext.prototype.decodeAudioData = async function (...args) {
-      window.decodeCalls += 1;
-      await gate;
-      return decode.apply(this, args);
-    };
-  });
+  await installDecodeGate(page);
   const dialog = await openWith(page, 22);
   const add = dialog.getByLabel('Add stem WAVs');
   await page.evaluate(() => { window.decodeCalls = 0; window.holdDecoding(); });
@@ -72,4 +74,30 @@ test('LAS-254: files chosen while others are loading wait, keep their order and 
   await expect(dialog.getByRole('alert')).toContainText('broken.wav: ');
   await expect(dialog.getByRole('alert')).toContainText('skipped 1 file without reading it: extra.wav');
   expect(await page.evaluate(() => window.decodeCalls)).toBe(2); // extra.wav was never decoded
+});
+
+test('LAS-254: a new project drops the files still loading or waiting; they do not reach its session', async ({ page }) => {
+  await installDecodeGate(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Stems…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Stem session' });
+  const add = dialog.getByLabel('Add stem WAVs');
+  await expect(dialog.getByRole('status')).toHaveText('No stems yet.');
+  await page.evaluate(() => window.holdDecoding());
+  await add.setInputFiles([broken('old-broken.wav'), file('old-loading.wav')]);
+  await expect(dialog.getByRole('status')).toHaveText('Loading old-loading.wav…');
+  await add.setInputFiles([file('old-waiting.wav')]);
+  await dialog.getByRole('button', { name: 'Close stems' }).click();
+  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  const create = page.getByRole('dialog', { name: 'New project' });
+  await create.getByLabel('Project name').fill('Next');
+  await create.getByRole('button', { name: 'Create' }).click();
+  await expect(page.locator('.project-name')).toHaveText('Next');
+  await page.getByRole('button', { name: 'Stems…' }).click();
+  await add.setInputFiles([file('new.wav')]);
+  await page.evaluate(() => window.releaseDecoding());
+  await expect(dialog.getByRole('status')).toContainText('1 of 24 stems');
+  await expect(dialog.getByRole('listitem', { name: /^Stem / })).toHaveCount(1);
+  await expect(dialog.getByRole('listitem', { name: 'Stem new.wav' })).toBeVisible();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
 });

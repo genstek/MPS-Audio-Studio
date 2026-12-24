@@ -47,7 +47,7 @@ function Meter({ label, level }) {
 export function StemsDialog({ engine, store, chain, listening, onListen, onStemsPlay, keepPlayingOnClose, masterLevel }) {
   const dialog = useRef(null);
   const opening = useRef(null);
-  const imports = useRef({ tail: Promise.resolve(), pending: 0, failures: [], skipped: [] });
+  const imports = useRef({ tail: Promise.resolve(), pending: 0, session: null, failures: [], skipped: [] });
   const [isOpen, setIsOpen] = useState(false);
   const state = useSyncExternalStore(store.subscribe, store.get);
   const live = useSyncExternalStore(isOpen ? store.subscribeLive : subscribeWhenClosed, store.getLive);
@@ -80,7 +80,8 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
   }
 
   // Selections made while another one is loading wait their turn, so the strips keep the order the
-  // files were chosen in, and one report covers them all (LAS-254).
+  // files were chosen in, and one report covers them all (LAS-254). A selection belongs to the
+  // session it was made in: a new or opened project drops what is still waiting.
   function add(event) {
     const files = [...event.target.files];
     event.target.value = '';
@@ -92,16 +93,21 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
       setError('');
     }
     queue.pending += 1;
-    queue.tail = queue.tail.then(() => importFiles(files, queue));
+    const target = opening.current ?? engine.current.stemSession();
+    queue.tail = queue.tail.then(() => importFiles(files, target, queue));
   }
 
-  async function importFiles(files, queue) {
+  async function importFiles(files, target, queue) {
+    let session = null;
+    const isCurrent = () => engine.current.stemSession() === session;
     try {
-      await opening.current;
+      session = await target;
+      if (isCurrent() && queue.session !== session) Object.assign(queue, { session, failures: [], skipped: [] });
       for (const file of files) {
+        if (!isCurrent()) break;
         // Checked for each file, because one that fails to load takes no strip. Files beyond the
         // capacity are never read; accepted ones stay (LAS-254).
-        if (engine.current.stemSession()?.capacity().free === 0) {
+        if (session.capacity().free === 0) {
           queue.skipped.push(file.name);
           continue;
         }
@@ -109,17 +115,17 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
         try {
           await engine.current.addStem(file);
         } catch (failure) {
-          queue.failures.push(`${file.name}: ${failure.message}`);
+          if (isCurrent()) queue.failures.push(`${file.name}: ${failure.message}`);
         }
       }
     } catch (failure) {
-      queue.failures.push(failure.message);
+      queue.failures.push(failure.message); // the session could not be opened
     }
     queue.pending -= 1;
     if (queue.pending === 0) setBusy('');
     const { failures, skipped } = queue;
     const overflow = skipped.length ? [`Capacity reached (${MAX_STEMS} stems): skipped ${skipped.length} file${skipped.length > 1 ? 's' : ''} without reading ${skipped.length > 1 ? 'them' : 'it'}: ${skipped.join(', ')}. Remove a stem to add more.`] : [];
-    if (failures.length || overflow.length) setError([...failures, ...overflow].join(' '));
+    if (isCurrent() && (failures.length || overflow.length)) setError([...failures, ...overflow].join(' '));
     refresh();
   }
 
