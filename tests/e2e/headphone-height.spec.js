@@ -7,7 +7,7 @@ import { makeWav } from '../fixtures/wav.js';
 test('LAS-261: measurements of the HRTF panner for the study', async ({ page }) => {
   await page.goto('/');
   const results = await page.evaluate(async () => {
-    const { createElevationPanner } = await import('/src/elevation.js');
+    const { createElevationPanner, prepareHrtf } = await import('/src/elevation.js');
     const SIZE = 2048;
     async function response(rate, pan, degrees) {
       const context = new OfflineAudioContext(2, SIZE, rate);
@@ -26,6 +26,7 @@ test('LAS-261: measurements of the HRTF panner for the study', async ({ page }) 
     const peak = signal => signal.reduce((best, v, n) => (Math.abs(v) > Math.abs(signal[best]) ? n : best), 0);
     const out = { rates: [] };
     for (const rate of [44100, 48000, 96000]) {
+      await prepareHrtf(rate);
       const front = await response(rate, 0, 0), up = await response(rate, 0, 45), again = await response(rate, 0, 45), side = await response(rate, 1, 0), aside = await response(rate, 0.7, 45);
       const level = curve(front, rate), high = curve(up, rate);
       const fold = aside[0].map((v, n) => (v + aside[1][n]) / 2), wide = curve(aside, rate);
