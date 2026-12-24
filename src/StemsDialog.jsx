@@ -47,6 +47,7 @@ function Meter({ label, level }) {
 export function StemsDialog({ engine, store, chain, listening, onListen, onStemsPlay, keepPlayingOnClose, masterLevel }) {
   const dialog = useRef(null);
   const opening = useRef(null);
+  const imports = useRef({ tail: Promise.resolve(), pending: 0, epoch: null, failures: [], skipped: [] });
   const [isOpen, setIsOpen] = useState(false);
   const state = useSyncExternalStore(store.subscribe, store.get);
   const live = useSyncExternalStore(isOpen ? store.subscribeLive : subscribeWhenClosed, store.getLive);
@@ -78,29 +79,50 @@ export function StemsDialog({ engine, store, chain, listening, onListen, onStems
     }
   }
 
-  async function add(event) {
+  // Selections made while another one is loading wait their turn, so the strips keep the order the
+  // files were chosen in, and one report covers them all (LAS-254). A selection belongs to the
+  // session it was made in: a new or opened project drops what is still waiting.
+  function add(event) {
     const files = [...event.target.files];
     event.target.value = '';
-    setError('');
+    if (!files.length) return;
+    const queue = imports.current;
+    const epoch = engine.current.stemEpoch();
+    if (queue.pending === 0 || queue.epoch !== epoch) {
+      Object.assign(queue, { epoch, failures: [], skipped: [] });
+      setError('');
+    }
+    queue.pending += 1;
+    queue.tail = queue.tail.then(() => importFiles(files, epoch, queue));
+  }
+
+  async function importFiles(files, epoch, queue) {
+    const isCurrent = () => engine.current.stemEpoch() === epoch;
     try {
-      await opening.current;
-    } catch (failure) {
-      setError(failure.message);
-      return;
-    }
-    // Files beyond the free capacity are skipped before any is read; accepted ones stay (LAS-254).
-    const free = engine.current.stemSession().capacity().free;
-    const skipped = files.slice(free);
-    for (const file of files.slice(0, free)) {
-      setBusy(`Loading ${file.name}…`);
-      try {
-        await engine.current.addStem(file);
-      } catch (failure) {
-        setError(`${file.name}: ${failure.message}`);
+      if (isCurrent()) await opening.current;
+      for (const file of files) {
+        if (!isCurrent()) break;
+        // Checked for each file, because one that fails to load takes no strip. Files beyond the
+        // capacity are never read; accepted ones stay (LAS-254).
+        if (engine.current.stemSession()?.capacity().free === 0) {
+          queue.skipped.push(file.name);
+          continue;
+        }
+        setBusy(`Loading ${file.name}…`);
+        try {
+          await engine.current.addStem(file);
+        } catch (failure) {
+          if (isCurrent()) queue.failures.push(`${file.name}: ${failure.message}`);
+        }
       }
+    } catch (failure) {
+      if (isCurrent()) queue.failures.push(failure.message); // the session could not be opened
     }
-    if (skipped.length) setError(`Capacity reached (${engine.current.stemSession().capacity().max} stems): skipped ${skipped.length} file${skipped.length > 1 ? 's' : ''} without reading ${skipped.length > 1 ? 'them' : 'it'}: ${skipped.map(f => f.name).join(', ')}. Remove a stem to add more.`);
-    setBusy('');
+    queue.pending -= 1;
+    if (queue.pending === 0) setBusy('');
+    const { failures, skipped } = queue;
+    const overflow = skipped.length ? [`Capacity reached (${MAX_STEMS} stems): skipped ${skipped.length} file${skipped.length > 1 ? 's' : ''} without reading ${skipped.length > 1 ? 'them' : 'it'}: ${skipped.join(', ')}. Remove a stem to add more.`] : [];
+    if (isCurrent() && (failures.length || overflow.length)) setError([...failures, ...overflow].join(' '));
     refresh();
   }
 
