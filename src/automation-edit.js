@@ -1,6 +1,6 @@
 // Edits of one automation lane (LAS-257), as pure functions on its points. The rule they share: an
 // edit limited to a time range never changes the lane outside that range.
-import { laneBreakpoints, LANES, MAX_POINTS, STEP_SECONDS, valueAt } from './dsp/stem-automation.js';
+import { autoPanEnd, autoPanPoints, laneBreakpoints, LANES, MAX_POINTS, STEP_SECONDS, valueAt } from './dsp/stem-automation.js';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const micro = v => Math.round(v * 1e6) / 1e6; // whole microseconds keep files and time fields readable
@@ -111,6 +111,9 @@ export function applyTake(points, samples, lane, fallback) {
   return replaceRange(points, shifted[0].time - STEP_SECONDS, shifted.at(-1).time + STEP_SECONDS, shifted, fallback);
 }
 
+// Auto Pan written out as points (LAS-258): the same line, now editable one point at a time.
+export const autoPanToPoints = (points, settings, fallback) => replaceRange(points, settings.from, autoPanEnd(settings), autoPanPoints(settings), fallback);
+
 // Records a control gesture against session time (the audio clock). change() at every new value,
 // finish() at the release; both return nothing until finish() gives the samples. Values are kept until
 // they change, so a still hand records a flat line. Writes only inside `range` ({ from, to } or null).
@@ -139,31 +142,31 @@ export function createTake(range = null) {
   };
 }
 
-// Undo and redo of point edits, one timeline per stem and lane, apart from the mixer's own history.
-// Switching a lane on or off is not an edit. A lane changed from elsewhere (a recalled session) drops
+// Undo and redo of edits, one timeline per stem and lane, apart from the mixer's own history. A step
+// holds what the lane consists of (its points, and Auto Pan). Switching a lane on or off is not an edit. A lane changed from elsewhere (a recalled session) drops
 // the steps that no longer fit it.
 export function createEditHistory(limit = 100) {
   const lanes = new Map();
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const get = (key, points) => {
+  const get = (key, state) => {
     const entry = lanes.get(key);
-    if (entry && same(entry.now, points)) return entry;
-    const fresh = { now: points, past: [], future: [] };
+    if (entry && same(entry.now, state)) return entry;
+    const fresh = { now: state, past: [], future: [] };
     lanes.set(key, fresh);
     return fresh;
   };
   return {
-    can: (key, points) => { const { past, future } = get(key, points); return { undo: past.length > 0, redo: future.length > 0 }; },
+    can: (key, state) => { const { past, future } = get(key, state); return { undo: past.length > 0, redo: future.length > 0 }; },
     record(key, before, after) {
       const entry = get(key, before);
       lanes.set(key, { now: after, past: [...entry.past, before].slice(-limit), future: [] });
     },
-    // The points to go back or forward to, or null.
-    step(key, points, direction) {
-      const { past, future } = get(key, points);
+    // The state to go back or forward to, or null.
+    step(key, state, direction) {
+      const { past, future } = get(key, state);
       const target = direction === 'undo' ? past.at(-1) : future[0];
       if (!target) return null;
-      lanes.set(key, direction === 'undo' ? { now: target, past: past.slice(0, -1), future: [points, ...future] } : { now: target, past: [...past, points], future: future.slice(1) });
+      lanes.set(key, direction === 'undo' ? { now: target, past: past.slice(0, -1), future: [state, ...future] } : { now: target, past: [...past, state], future: future.slice(1) });
       return target;
     },
   };

@@ -1,7 +1,7 @@
 import { renderChain } from './chain.js';
 import { defaultChain, validateChain } from './chain-params.js';
 import { resample, resampledFrames } from './resample.js';
-import { frameValues, laneBreakpoints, validateAutomation } from './stem-automation.js';
+import { frameValues, laneBreakpoints, panBreakpoints, validateAutomation } from './stem-automation.js';
 import { applyStemWidth, measureLowBand, measureStereo, validateStemWidth } from './stem-width.js';
 
 // Offline stem master (LAS-35): the same signal path as the live stem session (LAS-34), computed
@@ -102,10 +102,9 @@ export function renderStemMix({ stems, master, masterOnly = false, onProgress = 
     const width = validateStemWidth(stem.width);
     // Automated lanes (LAS-256) are read in session time, so a stem's offset does not move them.
     const automation = validateAutomation(stem.automation);
-    const [panLane, widthLane] = [automation.pan, automation.width].map(lane => {
-      const breakpoints = laneBreakpoints(lane);
-      return breakpoints && frameValues(breakpoints, processed[0].length, stem.offsetFrames, sampleRate);
-    });
+    const [panLane, widthLane] = [panBreakpoints(automation, stem.pan), laneBreakpoints(automation.width)].map(breakpoints => (
+      breakpoints && frameValues(breakpoints, processed[0].length, stem.offsetFrames, sampleRate)
+    ));
     const widened = applyStemWidth(processed.map(channel => channel.map(v => v * gain)), width, sampleRate, widthLane);
     const [left, right] = panLane ? panFrames(widened, panLane) : pan(widened, stem.pan);
     // Sum in the same order for both paths. A mixdown needs no per-strip buffers or WAVs.

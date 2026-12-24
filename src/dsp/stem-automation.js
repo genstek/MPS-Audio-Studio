@@ -26,7 +26,68 @@ export const LANES = Object.freeze({
 
 const finite = v => typeof v === 'number' && Number.isFinite(v);
 const emptyLane = () => ({ enabled: false, points: [] });
-export const defaultAutomation = () => ({ pan: emptyLane(), width: emptyLane() });
+export const defaultAutomation = () => ({ pan: emptyLane(), width: emptyLane(), autoPan: null });
+
+// Auto Pan (LAS-258): a repeated smooth move over one time range, from its own few numbers.
+//   from, period, cycles   seconds, seconds per right–left cycle, how many (halves allowed)
+//   depth, center          how far it goes to each side of its middle, and where that middle is
+//   direction, phase       which way it goes first, and where in the cycle it starts (degrees)
+// Inside its range it replaces the pan points and the slider; it is never added to them. It is a pure
+// function of session time, so a seek or a reopened project always finds the same phase.
+export const AUTO_PAN_LIMITS = Object.freeze({ from: [0, MAX_TIME], period: [0.2, 60], cycles: [0.5, 60], depth: [0, 1], center: [-1, 1], phase: [0, 360] });
+export const DEFAULT_AUTO_PAN = Object.freeze({ enabled: false, from: 0, period: 4, cycles: 4, depth: 0.8, center: 0, direction: 'right', phase: 0 });
+const AUTO_PAN_LABELS = { from: 'start', period: 'period', cycles: 'number of repeats', depth: 'depth', center: 'centre', phase: 'phase' };
+const SEGMENTS = 32; // straight pieces per cycle: within 0.5 % of a sine, and a crest is always hit exactly
+export const AUTO_PAN_EDGE = 0.05; // seconds to move between the outside value and the wave at each end
+export const autoPanEnd = settings => settings.from + settings.period * settings.cycles;
+
+function validateAutoPan(input) {
+  if (input === undefined || input === null) return null;
+  if (typeof input !== 'object') throw new StemAutomationError('Auto Pan is not valid.');
+  const out = { ...DEFAULT_AUTO_PAN };
+  for (const key of Object.keys(out)) if (input[key] !== undefined) out[key] = input[key];
+  if (typeof out.enabled !== 'boolean') throw new StemAutomationError('Auto Pan on/off must be true or false.');
+  if (out.direction !== 'left' && out.direction !== 'right') throw new StemAutomationError('Auto Pan must start to the left or to the right.');
+  for (const [key, [min, max]] of Object.entries(AUTO_PAN_LIMITS)) {
+    if (!finite(out[key]) || out[key] < min || out[key] > max) throw new StemAutomationError(`Auto Pan: the ${AUTO_PAN_LABELS[key]} must be between ${min} and ${max}.`);
+  }
+  if (!Number.isInteger(out.cycles * 2)) throw new StemAutomationError('Auto Pan: the number of repeats must be a whole or a half number.');
+  return out;
+}
+
+// The wave inside its range as points, without the two outer ends (they belong to what surrounds it).
+export function autoPanPoints(settings) {
+  const { from, period, cycles, depth, center, direction, phase } = settings;
+  const end = autoPanEnd(settings);
+  const edge = Math.min(AUTO_PAN_EDGE, (period * cycles) / 4);
+  const sign = direction === 'left' ? -1 : 1;
+  const wave = time => Math.min(1, Math.max(-1, center + sign * depth * Math.sin(2 * Math.PI * ((time - from) / period + phase / 360))));
+  const times = [from + edge];
+  for (let k = 1; k < cycles * SEGMENTS; k++) {
+    const time = from + (k * period) / SEGMENTS;
+    if (time >= from + edge + STEP_SECONDS && time <= end - edge - STEP_SECONDS) times.push(time);
+  }
+  times.push(end - edge);
+  return times.map(time => ({ time, value: wave(time), curve: 'linear' }));
+}
+
+export const panAutomated = automation => Boolean(automation?.autoPan?.enabled) || laneActive(automation?.pan);
+
+// Everything that moves one stem's pan, as one line: Auto Pan inside its range, else the points when
+// they are on, else the slider. null when only the slider applies.
+export function panBreakpoints(automation, staticPan) {
+  const lane = laneBreakpoints(automation.pan);
+  if (!automation.autoPan?.enabled) return lane;
+  const { from } = automation.autoPan, end = autoPanEnd(automation.autoPan);
+  const base = time => (lane ? valueAt(lane, time) : staticPan);
+  return [
+    ...(lane ?? []).filter(p => p.time < from),
+    { time: from, value: base(from) },
+    ...autoPanPoints(automation.autoPan).map(({ time, value }) => ({ time, value })),
+    { time: end, value: base(end) },
+    ...(lane ?? []).filter(p => p.time > end),
+  ];
+}
 
 function validateLane(name, input) {
   const { label, min, max } = LANES[name];
@@ -53,7 +114,7 @@ function validateLane(name, input) {
 // saved before automation existed) are off and empty.
 export function validateAutomation(input) {
   if (input !== undefined && input !== null && (typeof input !== 'object' || Array.isArray(input))) throw new StemAutomationError('The automation is not valid.');
-  return { pan: validateLane('pan', input?.pan), width: validateLane('width', input?.width) };
+  return { pan: validateLane('pan', input?.pan), width: validateLane('width', input?.width), autoPan: validateAutoPan(input?.autoPan) };
 }
 
 export const laneActive = lane => Boolean(lane?.enabled && lane.points.length);
@@ -116,7 +177,9 @@ export function splitAt(breakpoints, level) {
 }
 
 const count = lane => `${lane.points.length} point${lane.points.length === 1 ? '' : 's'}${lane.enabled ? '' : ' (off)'}`;
-// One line for a strip: "Pan 4 points · Width 2 points (off)"; '' without points.
+// One line for a strip: "Pan 4 points · Width 2 points (off) · Auto Pan 1.0–9.0 s"; '' without any.
 export const describeAutomation = automation => Object.entries(LANES)
   .filter(([name]) => automation?.[name]?.points.length)
-  .map(([name, { label }]) => `${label} ${count(automation[name])}`).join(' · ');
+  .map(([name, { label }]) => `${label} ${count(automation[name])}`)
+  .concat(automation?.autoPan ? [`Auto Pan ${automation.autoPan.from.toFixed(1)}–${autoPanEnd(automation.autoPan).toFixed(1)} s${automation.autoPan.enabled ? '' : ' (off)'}`] : [])
+  .join(' · ');

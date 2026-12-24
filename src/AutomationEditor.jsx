@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { LANES, STEP_SECONDS } from './dsp/stem-automation.js';
-import { addPoint, applyTake, copyRange, createTake, deletePoint, extendStroke, laneValue, movePoint, pasteAt, replaceRange } from './automation-edit.js';
+import { AUTO_PAN_LIMITS, autoPanEnd, DEFAULT_AUTO_PAN, LANES, panBreakpoints, STEP_SECONDS, valueAt } from './dsp/stem-automation.js';
+import { addPoint, applyTake, autoPanToPoints, copyRange, createTake, deletePoint, extendStroke, laneValue, movePoint, pasteAt, replaceRange } from './automation-edit.js';
 
 // Pan and Width automation of one stem on a timeline (LAS-257). The lane shown is the session's own
 // (stem.automation), so what is drawn here is what plays and what the WAV gets. Every finished edit is
@@ -20,6 +20,8 @@ const describe = {
   width: value => `${percent(value)} %${value === 0 ? ' (mono)' : percent(value) === 100 ? ' (unchanged)' : ''}`,
 };
 const seconds = value => `${value.toFixed(3)} s`;
+// What one undo step of a lane holds.
+const snapshot = (automation, lane) => (lane === 'pan' ? { points: automation.pan.points, autoPan: automation.autoPan } : { points: automation.width.points });
 
 // A number applied on Enter or when the field is left; Escape or something that is no number restores it.
 function NumberField({ label, value, step, min, max, disabled, onCommit }) {
@@ -67,11 +69,12 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
   const span = shown.to - shown.from;
   const point = selected === null ? null : points[selected] ?? null;
   const historyKey = `${stem.trackId}:${lane}`;
-  const { undo: canUndo, redo: canRedo } = history.can(historyKey, saved);
+  const { undo: canUndo, redo: canRedo } = history.can(historyKey, snapshot(stem.automation, lane));
+  const autoPan = lane === 'pan' ? stem.automation.autoPan ?? DEFAULT_AUTO_PAN : null;
 
-  function write(target, name, patch) {
+  function write(target, name, { autoPan: nextAutoPan, ...patch }) {
     try {
-      store.act('setAutomation', target.id, { [name]: { ...target.automation[name], ...patch } });
+      store.act('setAutomation', target.id, { [name]: { ...target.automation[name], ...patch }, ...(nextAutoPan === undefined ? {} : { autoPan: nextAutoPan }) });
       setProblem('');
       return true;
     } catch (failure) {
@@ -80,16 +83,18 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
     }
   }
   // One finished edit: one undo step. Editing a lane that had no points yet also starts playing it.
-  function edit(next, target = stem, name = lane) {
-    const before = target.automation[name].points;
-    if (next === before || JSON.stringify(next) === JSON.stringify(before)) return;
-    if (write(target, name, { points: next, enabled: target.automation[name].enabled || !before.length })) history.record(`${target.trackId}:${name}`, before, store.getStems().find(s => s.id === target.id).automation[name].points);
+  function edit(next, target = stem, name = lane, more = {}) {
+    const before = snapshot(target.automation, name);
+    if (JSON.stringify({ ...before, points: next, ...more }) === JSON.stringify(before)) return;
+    const starts = !before.points.length && next.length > 0;
+    if (write(target, name, { points: next, enabled: target.automation[name].enabled || starts, ...more })) history.record(`${target.trackId}:${name}`, before, snapshot(store.getStems().find(s => s.id === target.id).automation, name));
   }
+  const setAutoPan = patch => edit(saved, stem, 'pan', { autoPan: { ...autoPan, ...patch } });
   function step(direction) {
-    const target = history.step(historyKey, saved, direction);
+    const target = history.step(historyKey, snapshot(stem.automation, lane), direction);
     if (!target) return;
     setSelected(null);
-    write(stem, lane, { points: target });
+    write(stem, lane, target);
   }
   function choose(next) {
     finishTake();
@@ -261,8 +266,11 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
     previous = p;
   }
   path += previous?.curve === 'hold' && points.at(-1).time > shown.to ? `L100,${y(previous.value)}` : `L100,${y(stop)}`;
-  const now = laneValue(points, live.position, fallback);
-  const current = hand ?? (enabled ? now : fallback);
+  // With Auto Pan on, the line that is heard: the wave in its range, the points or the slider elsewhere.
+  const heard = autoPan?.enabled ? panBreakpoints({ pan: { enabled, points }, autoPan }, fallback) : null;
+  const heardPath = heard && `M0,${y(valueAt(heard, shown.from))}${heard.filter(p => p.time > shown.from && p.time < shown.to).map(p => `L${x(p.time)},${y(p.value)}`).join('')}L100,${y(valueAt(heard, shown.to))}`;
+  const now = heard ? valueAt(heard, live.position) : enabled ? laneValue(points, live.position, fallback) : fallback;
+  const current = hand ?? now;
   const selectionText = range ? `${seconds(range.from)} – ${seconds(range.to)}` : 'the whole lane';
 
   return (
@@ -295,18 +303,18 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
           onDoubleClick={event => { if (mode !== 'draw' && applies && event.target.dataset?.point === undefined) { const here = at(event); addAt(here.time, here.value); } }}>
           <line x1="0" x2="100%" y1={`${y(neutral)}%`} y2={`${y(neutral)}%`} className="automation-neutral" />
           {range && <rect x={`${x(Math.max(range.from, shown.from))}%`} width={`${Math.max(0, x(Math.min(range.to, shown.to)) - x(Math.max(range.from, shown.from)))}%`} y="0" height="100%" className="automation-range" />}
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" pointerEvents="none"><path d={path} className="automation-line" vectorEffect="non-scaling-stroke" /></svg>
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" width="100%" height="100%" pointerEvents="none"><path d={path} className="automation-line" vectorEffect="non-scaling-stroke" />{heardPath && <path d={heardPath} className="automation-auto" vectorEffect="non-scaling-stroke" />}</svg>
           {inView.length <= MAX_HANDLES && inView.map(p => <circle key={p.index} data-point={p.index} cx={`${x(p.time)}%`} cy={`${y(p.value)}%`} r={p.index === selected ? 7 : 5} className={`automation-point${p.index === selected ? ' is-selected' : ''}`} />)}
           {live.position >= shown.from && live.position <= shown.to && <line x1={`${x(live.position)}%`} x2={`${x(live.position)}%`} y1="0" y2="100%" className="automation-playhead" />}
         </svg>
         <span className="automation-times" aria-hidden="true">{[0, 0.25, 0.5, 0.75, 1].map(f => <span key={f}>{(shown.from + f * span).toFixed(span < 10 ? 2 : 1)} s</span>)}</span>
       </div>
       {inView.length > MAX_HANDLES && <p className="fine-print">{inView.length} points in view; zoom in to drag single points.</p>}
-      <p className="fine-print" data-testid="automation-readout">Playhead {seconds(live.position)} · {label} {describe[lane](current)}{mode === 'manual' ? ' (slider)' : ''}</p>
+      <p className="fine-print" data-testid="automation-readout">Playhead {seconds(live.position)} · {label} {describe[lane](current)}{autoPan?.enabled && live.position >= autoPan.from && live.position <= autoPanEnd(autoPan) ? ' (Auto Pan)' : mode === 'manual' ? ' (slider)' : ''}</p>
 
       <div className="automation-row automation-buttons">
-        <button type="button" onClick={() => step('undo')} disabled={!canUndo}>Undo point edit</button>
-        <button type="button" onClick={() => step('redo')} disabled={!canRedo}>Redo point edit</button>
+        <button type="button" onClick={() => step('undo')} disabled={!canUndo}>Undo edit</button>
+        <button type="button" onClick={() => step('redo')} disabled={!canRedo}>Redo edit</button>
         <button type="button" onClick={() => zoom(0.5)} disabled={span <= 0.5}>Zoom in</button>
         <button type="button" onClick={() => zoom(2)} disabled={!view}>Zoom out</button>
         <button type="button" onClick={() => pan(-1)} disabled={shown.from <= 0} aria-label="Show earlier">←</button>
@@ -346,6 +354,26 @@ export function AutomationEditor({ stems, store, history, live, duration, playin
           <button type="button" disabled={!points.length} onClick={() => { setSelected(null); edit(range ? replaceRange(saved, range.from, range.to, [], fallback) : []); }}>{range ? 'Clear range' : 'Clear lane'}</button>
         </span>
       </fieldset>
+      {autoPan && (
+        <fieldset className="automation-row">
+          <legend>Auto Pan ({autoPan.enabled ? `on, ${seconds(autoPan.from)} – ${seconds(autoPanEnd(autoPan))}` : 'off'})</legend>
+          <span className="automation-buttons"><button type="button" aria-pressed={autoPan.enabled} onClick={() => setAutoPan({ enabled: !autoPan.enabled })}>Auto Pan {autoPan.enabled ? 'on' : 'off'}</button></span>
+          <NumberField label="Start (s)" step="0.1" min={0} max={AUTO_PAN_LIMITS.from[1]} value={Number(autoPan.from.toFixed(3))} onCommit={from => setAutoPan({ from })} />
+          <NumberField label="One cycle (s)" step="0.1" min={AUTO_PAN_LIMITS.period[0]} max={AUTO_PAN_LIMITS.period[1]} value={Number(autoPan.period.toFixed(4))} onCommit={period => setAutoPan({ period })} />
+          <NumberField label="Repeats" step="0.5" min={AUTO_PAN_LIMITS.cycles[0]} max={AUTO_PAN_LIMITS.cycles[1]} value={autoPan.cycles} onCommit={cycles => setAutoPan({ cycles: Math.round(cycles * 2) / 2 })} />
+          <NumberField label="Depth (%)" step="5" min={0} max={100} value={percent(autoPan.depth)} onCommit={depth => setAutoPan({ depth: depth / 100 })} />
+          <NumberField label="Middle (%, left is negative)" step="5" min={-100} max={100} value={percent(autoPan.center)} onCommit={center => setAutoPan({ center: center / 100 })} />
+          <label>First to the
+            <select value={autoPan.direction} onChange={event => setAutoPan({ direction: event.target.value })}><option value="right">Right</option><option value="left">Left</option></select>
+          </label>
+          <NumberField label="Phase (°)" step="15" min={0} max={360} value={autoPan.phase} onCommit={phase => setAutoPan({ phase })} />
+          <span className="automation-buttons">
+            <button type="button" disabled={!range} onClick={() => setAutoPan({ from: range.from, period: Math.min(AUTO_PAN_LIMITS.period[1], Math.max(AUTO_PAN_LIMITS.period[0], (range.to - range.from) / autoPan.cycles)) })}>Fit to time range</button>
+            <button type="button" disabled={!autoPan.enabled || (!enabled && saved.length > 0)} onClick={() => { setSelected(null); edit(autoPanToPoints(saved, autoPan, fallback), stem, 'pan', { autoPan: { ...autoPan, enabled: false } }); }}>Convert to points</button>
+          </span>
+          <p className="fine-print">{(1 / autoPan.period).toFixed(2)} cycles per second. Inside its time Auto Pan replaces the points and the slider; it is not added to them. Outside it nothing changes. This moves the sound; it is not an echo.{autoPan.enabled && !enabled && saved.length > 0 ? ' To convert it, first switch the lane from Manual to Read, so the kept points are part of the result.' : ''}</p>
+        </fieldset>
+      )}
     </section>
   );
 }
