@@ -73,11 +73,12 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
 
   // Pan and Width automation (LAS-256): [AudioParam, breakpoints] of each automated parameter. The
   // width branch has two gains, one below and one above width 1. Width off bypasses its automation.
+  // A lane held by hand (touch, LAS-257) is left out: the hand decides until it lets go.
   function automatedParams(stem) {
     const out = [];
-    const pan = laneBreakpoints(stem.automation.pan);
+    const pan = 'pan' in stem.touched ? null : laneBreakpoints(stem.automation.pan);
     if (pan) out.push([stem.panner.pan, pan]);
-    const width = stem.width.enabled && stem.widthNodes.length ? laneBreakpoints(stem.automation.width) : null;
+    const width = stem.width.enabled && stem.widthNodes.length && !('width' in stem.touched) ? laneBreakpoints(stem.automation.width) : null;
     if (width) {
       const split = splitAt(width, 1);
       out.push([stem.widthNodes.high.gain, split.map(p => ({ time: p.time, value: Math.min(0, p.value - 1) }))]);
@@ -183,7 +184,7 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
       // unchanged. Mono stems have no side signal and get no branch.
       const widthNodes = buffer.numberOfChannels === 1 ? [] : buildWidthBranch(context, trim, pan);
       const stem = {
-        widthNodes, width: { ...DEFAULT_WIDTH }, automation: defaultAutomation(), trackId: crypto.randomUUID(),
+        widthNodes, width: { ...DEFAULT_WIDTH }, automation: defaultAutomation(), touched: {}, trackId: crypto.randomUUID(),
         id: nextId++, name: info.name, fileSampleRate: info.sampleRate, fileChannels: info.channels, buffer,
         file: info.file ?? null, sha256: info.sha256 ?? null, params: info.params ?? null, chainLabel: 'bypass', chain,
         offset: 0, gainDb: 0, pan: 0, mute: false, solo: false, trim, panner: pan, gate, meter,
@@ -268,7 +269,7 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
     setPan(id, value) {
       const stem = stems.find(s => s.id === id);
       stem.pan = Math.max(-1, Math.min(1, value));
-      if (laneActive(stem.automation.pan)) return; // kept for when the lane is switched off
+      if (laneActive(stem.automation.pan) || 'pan' in stem.touched) return; // kept for when the lane is switched off
       stem.panner.pan.setTargetAtTime(stem.pan, context.currentTime, GATE_RAMP_SECONDS / 3);
     },
     // Per-stem width (LAS-128): { enabled, width 0–2, crossoverHz }. Refuses values outside the bounds
@@ -277,7 +278,7 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
     setWidth(id, settings) {
       const stem = stems.find(s => s.id === id);
       const next = validateStemWidth({ ...stem.width, ...settings });
-      const automated = laneActive(stem.automation.width);
+      const automated = laneActive(stem.automation.width) || 'width' in stem.touched;
       const switched = next.enabled !== stem.width.enabled;
       stem.width = next;
       if (!stem.widthNodes.length) return;
@@ -308,6 +309,31 @@ export function createStemSession(context, output, { onEnded = () => {} } = {}) 
         glideTo(stem.widthNodes.low.gain, filtered);
       }
       if (playing) scheduleAutomation(stem);
+    },
+    // Holds one lane at a value by hand while its move is recorded (LAS-257): heard at once in place
+    // of the lane, but not a setting, so nothing is saved or exported until the take is stored with
+    // setAutomation(). release() gives the lane back.
+    touch(id, lane, value) {
+      const stem = stems.find(s => s.id === id);
+      stem.touched[lane] = value;
+      if (lane === 'pan') glideTo(stem.panner.pan, value);
+      else if (stem.width.enabled && stem.widthNodes.length) {
+        glideTo(stem.widthNodes.high.gain, Math.min(0, value - 1));
+        glideTo(stem.widthNodes.low.gain, Math.max(0, value - 1));
+      }
+    },
+    release(id, lane) {
+      const stem = stems.find(s => s.id === id);
+      if (!stem || !(lane in stem.touched)) return;
+      delete stem.touched[lane];
+      if (laneActive(stem.automation[lane])) {
+        if (playing) scheduleAutomation(stem);
+      } else if (lane === 'pan') glideTo(stem.panner.pan, stem.pan);
+      else if (stem.widthNodes.length) {
+        const [direct, filtered] = widthGains(stem);
+        glideTo(stem.widthNodes.high.gain, direct);
+        glideTo(stem.widthNodes.low.gain, filtered);
+      }
     },
     // The strip's saved identity (recall and relink). IDs stay unique: a strip that already has this
     // one takes the ID the stem gives up.
