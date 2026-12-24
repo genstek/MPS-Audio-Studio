@@ -141,6 +141,17 @@ test('block size does not matter, and a section is the same as in the whole trac
   expect(worst).toBeLessThan(1e-5);
 });
 
+test('a section also starts early enough for the slowest release', () => {
+  const rate = 8000, slow = { thresholdDb: -50, ratio: 4, attackMs: 200, releaseMs: 2000 };
+  const params = only({ highHz: 2000, low: slow, mid: slow, high: slow });
+  // Loud for 16 s, then quiet: at 20 s the bands are still coming back.
+  const track = [f32(noise({ dbfs: -6, seconds: 22, rate, seed: 6 })).map((v, n) => (n < 16 * rate ? v : v / 60))];
+  const [whole] = renderChain(params, track, rate).channels, [part] = renderSegment(params, track, rate, { start: 20, end: 21 }).channels;
+  let worst = 0, peak = 0;
+  part.forEach((v, n) => { worst = Math.max(worst, Math.abs(v - whole[20 * rate + n])); peak = Math.max(peak, Math.abs(v)); });
+  expect(db(worst / peak)).toBeLessThan(-40);
+});
+
 test('invalid, extreme and silent input stays finite', () => {
   const bad = f32(noise({ dbfs: 0, seconds: 0.3, rate: 48000, seed: 3 }));
   bad[100] = NaN; bad[200] = -Infinity; bad[300] = 1e20;

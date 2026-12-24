@@ -1,5 +1,6 @@
 import { isDynamic } from './dynamic-band.js';
 import { SLOW_ATTACK_SECONDS, SLOW_RELEASE, renderChain, spaceTailSeconds } from './chain.js';
+import { MULTIBAND_BANDS } from './multiband.js';
 
 // Renders one section of a track with the mastering chain as it sounds inside the whole-track
 // render (LAS-31), without rendering the whole track. The chain's level detectors carry memory,
@@ -16,7 +17,8 @@ export function preRollSeconds(params) {
   const { attack, release, mode } = params.compressor;
   const staged = mode === 'opto' || mode === 'bus'; // with a slow stage behind Attack and Release
   const slowest = Math.max(attack / 1000, (staged ? SLOW_RELEASE : 1) * (release / 1000), staged ? SLOW_ATTACK_SECONDS : 0, params.limiter.release / 1000,
-    ...(params.eq.enabled ? [...params.eq.left, ...params.eq.right].filter(isDynamic).map(band => Math.max(band.dynamic.attackMs, band.dynamic.releaseMs) / 1000) : []));
+    ...(params.eq.enabled ? [...params.eq.left, ...params.eq.right].filter(isDynamic).map(band => Math.max(band.dynamic.attackMs, band.dynamic.releaseMs) / 1000) : []),
+    ...(params.multiband.enabled ? MULTIBAND_BANDS.map(name => Math.max(params.multiband[name].attackMs, params.multiband[name].releaseMs) / 1000) : []));
   return Math.max(MIN_PRE_ROLL_SECONDS, 5 * slowest + spaceTailSeconds(params));
 }
 
