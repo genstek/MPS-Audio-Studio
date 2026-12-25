@@ -28,7 +28,9 @@
 | QA release criteria | [QA acceptance gates](docs/QA_ACCEPTANCE.md) | Functional, failure recovery, DSP, export, project and packaging checks |
 | Code and checks | [Pull requests](../../pulls) and [GitHub Actions](../../actions) | Review/merge trace, CI results and limitations |
 
-**Current evidence, not a blanket quality claim:** The [integration review PR #42](../../pull/42) documented a passing Linux run on October 30, 2026 (275 Vitest and 81 Playwright tests). It also clearly recorded **manual QA not run** for the larger delivery. A later Apple CI run on November 3 passed its own defined job; that does not establish a full fresh E2E regression pass.
+**Current evidence, not a blanket quality claim:** On December 25, 2026 the repository has 365 Playwright tests and 972 Vitest tests (3 skipped, features not implemented yet). The [tests workflow run #226](../../actions/workflows/tests.yml?query=branch%3Amain) for commit c28e7b8 passed. These are automated results, not manual QA execution.
+
+**Earlier evidence:** The [integration review PR #42](../../pull/42) documented a passing Linux run on October 30, 2026 (275 Vitest and 81 Playwright tests). It also clearly recorded **manual QA not run** for the larger delivery. A later Apple CI run on November 3 passed its own defined job; that does not establish a full fresh E2E regression pass.
 
 ## How to review this portfolio
 
@@ -37,6 +39,6 @@
 3. Inspect [TC-002](tests/e2e/import-valid-wav.spec.js), [TC-003](tests/e2e/import-errors.spec.js) and [layout regressions](tests/e2e/LAS51-layout.spec.js).
 4. Check [LAS-55 manual execution](https://genstek69.atlassian.net/browse/LAS-55) and project CI results.
 
-**Access note:** Jira may require an Atlassian login and project permissions. If it is not accessible, the examples can be reviewed during an interview screen-share. Repository links work for external reviewers only after repository visibility has been changed to Public.
+**Access note:** Jira may require an Atlassian login and project permissions. If it is not accessible, the examples can be reviewed during an interview screen-share. The repository is public, so the repository links work for everyone.
 
 **Status note:** This is a live development project. Open defects, incomplete features, pending test cases and work still in review are intentional parts of the QA lifecycle and are labelled as such.
