@@ -1,6 +1,6 @@
 # LAS-262: release validation of the spatial mixer and automation (LAS-253)
 
-**Result: not ready to release.** Every automated check passed in the end, but nothing was run on a Mac and nobody has listened. Exporting every stem of a long session also needs about 11 GB of memory (risk R1).
+**Result: not ready to release.** The browser measurements passed on an Apple Silicon Mac after one fix (see [Apple Silicon](#apple-silicon-2026-12-24)). The Mac app, an Intel iMac and listening are still open.
 
 - **Application code tested:** `ee6ffc2c2aca0d5cf18be7046927e532f294b7cd` (LAS-261, the end of the stack #159 to #164). This change adds tests, a script and this folder, and no application code.
 - **Environment:** Linux 6.18 x64 cloud container, Intel Xeon 2.10 GHz, 4 cores, 15.7 GiB, headless Chromium 156.0.8078.4. **Audio device: none.** All audio is synthetic.
@@ -42,12 +42,7 @@ The unit file has 3 tests and the browser file 9; all passed. Automation timing,
 
 ## Release risks
 
-**R1. Memory of a long export.** Not a failure here, but likely to fail or slow down badly on a Mac with 8 GB.
-1. `npm run dev`
-2. `node scripts/stem-session-check.js --stems 24 --seconds 250 --rate 48000 --out report.json`
-3. Read `peakMiB` of "master and every stem".
-
-Cause, from the code: `src/dsp/render.worker.js` decodes all stems before it renders the first one, and keeps every rendered strip as floating point until the last WAV is written. Reading and writing one stem at a time would lower the peak. That changes the export path, so it should be its own change with its own parity tests.
+**R1. Memory of a long export: fixed after this measurement.** The worker held all decoded stems, all rendered strips and all finished files at once. On the Mac below this made the 96 kHz export of every stem fail, twice out of two runs, with `RangeError: Array buffer allocation failed`, while macOS itself had memory left. Now one stem at a time is read, rendered, checked and written. Same container and session as the table above, 48 kHz: 6136 MiB instead of 11018 for every stem, 4373 instead of 7270 for the master alone. A Mac with 8 GB is still untested.
 
 **R2. Underruns while playing 24 stems.** Seen once in four playback steps, on a shared container without an audio device. Decide after the Mac runs.
 
@@ -56,12 +51,28 @@ Cause, from the code: `src/dsp/render.worker.js` decodes all stems before it ren
 | Check | Status |
 | --- | --- |
 | Intel iMac, 24 stereo stems of 4:10 at 48 kHz | **UNTESTED** |
-| Apple Silicon, the same | **UNTESTED** |
-| 96 kHz at full length | **UNTESTED** |
+| Apple Silicon, the same | Browser measurement **passed**, see below. Steps 3 to 8 **UNTESTED** |
+| 96 kHz at full length | **Passed** on Apple Silicon in Chromium, with the fix of R1. Intel **UNTESTED** |
 | LAS-230 (#145), sound distortion on mouse movement in the Mac app | **UNTESTED natively.** The Chromium test does not close it. |
 | Safari, the Mac app (WebKit), Firefox | **UNTESTED** for this list |
 | Listening | **NOT DONE** |
 | Headphone height | Recorded separately in `docs/audio-engineering/HEADPHONE_ELEVATION_STUDY.md`; no listening test yet |
+
+## Apple Silicon, 2026-12-24
+
+MacBook Pro (Mac15,7), M3 Pro, 12 cores, 36 GB, macOS 27.4, visible Chromium 156. 24 generated stereo stems of 4:10, 30 s of playback per step, one run each. "Before" is commit `6115054`, "after" is `07d91c0`. Peak memory in MiB over all browser processes, time in seconds.
+
+| Step | 48 kHz before | 48 kHz after | 96 kHz before | 96 kHz after |
+| --- | --- | --- | --- | --- |
+| Playback, mouse still and moving | 0 underruns | 0 underruns | 0 underruns | 0 underruns |
+| Export the master alone | 7534, 125 s | 5534, 125 s | 11684, 247 s | 7140, 246 s |
+| Export the master and every stem | 9570, 177 s | 7471, 172 s | **failed** at 15618 | 8987, 341 s |
+| Reopen | 7618, 3 s | 4630, 3 s | not reached | 4187, 9 s |
+
+- The 96 kHz failure was repeated once on the old code to find its cause; the numbers of that run were nearly the same.
+- In that repeated run the position advanced 28.27 s in 30.02 s of playback with the mouse moving, with 0 underruns reported. It was not seen in the other playback steps and is **not explained**.
+- Unit tests on `6115054`: 967 passed, 3 skipped.
+- The Mac app was not built: the machine has only the Command Line Tools, not Xcode.
 
 ## Steps for each Mac (Intel iMac, then Apple Silicon)
 
@@ -78,7 +89,7 @@ Cause, from the code: `src/dsp/render.worker.js` decodes all stems before it ren
 
 | Machine, macOS, memory | Build | Device, rate | Step | Result |
 | --- | --- | --- | --- | --- |
-| | | | | |
+| MacBook Pro M3 Pro, macOS 27.4, 36 GB | `07d91c0` | not noted, 48 and 96 kHz | 1, 2 | Passed, table above |
 
 ### Listening notes
 
