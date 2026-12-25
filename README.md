@@ -8,8 +8,9 @@ The code was written with AI coding tools. Test design, review and bug finding a
 
 **Tests in this repo**
 
-- 123 Playwright browser tests (35 spec files) in `tests/e2e`
-- 314 Vitest unit and server tests (26 files) in `tests/unit` and `tests/server`
+- 365 Playwright browser tests (68 spec files) in `tests/e2e`
+- 972 Vitest unit and server tests (70 files) in `tests/unit` and `tests/server`, 3 of them skipped because the feature is not implemented yet
+- Counted on December 25, 2026 (commit c28e7b8)
 - Lint, unit tests and browser tests run in GitHub Actions on every push and pull request. The HTML report is saved as a build artifact.
 
 My QA work on this project (test plans, bug reports, test runs) is described in **[QA_PORTFOLIO.md](QA_PORTFOLIO.md)**.
