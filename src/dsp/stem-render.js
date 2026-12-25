@@ -57,6 +57,11 @@ export function panFrames(channels, values) {
   return [left, right];
 }
 
+// A stem carries its samples (`channels`) or, so that a long session need not be in memory at once (LAS-262),
+// `frames`, `channelCount` and `read()`, which gives the same samples when its turn comes.
+const framesOf = stem => stem.channels?.[0].length ?? stem.frames;
+const channelCountOf = stem => stem.channels?.length ?? stem.channelCount;
+
 export const audible = (stem, stems) => !stem.mute && (!stems.some(s => s.solo) || stem.solo);
 
 // Stems recorded at different rates (LAS-126): every stem is brought to the highest rate among them
@@ -69,31 +74,29 @@ export function unifyRates(stems, { bitDepth = 24, onProgress = () => {} } = {})
   const unified = stems.map((stem, i) => {
     const offsetFrames = Math.round(stem.offsetSeconds * sampleRate);
     if (stem.sampleRate === sampleRate) return { ...stem, offsetFrames };
-    let channels;
-    if (audible(stem, stems)) {
-      channels = resample(stem.channels, stem.sampleRate, sampleRate, { bitDepth, onProgress: fraction => onProgress(`Converting ${stem.name} to ${sampleRate.toLocaleString('en-US')} Hz…`, (i + fraction) / stems.length) });
-      converted.push({ name: stem.name, from: stem.sampleRate, to: sampleRate });
-    } else {
-      const frames = resampledFrames(stem.channels[0].length, stem.sampleRate, sampleRate);
-      channels = stem.channels.map(() => new Float32Array(frames));
-    }
-    return { ...stem, sampleRate, channels, offsetFrames };
+    const frames = resampledFrames(framesOf(stem), stem.sampleRate, sampleRate);
+    const convert = channels => resample(channels, stem.sampleRate, sampleRate, { bitDepth, onProgress: fraction => onProgress(`Converting ${stem.name} to ${sampleRate.toLocaleString('en-US')} Hz…`, (i + fraction) / stems.length) });
+    const heard = audible(stem, stems);
+    if (heard) converted.push({ name: stem.name, from: stem.sampleRate, to: sampleRate });
+    if (stem.read) return { ...stem, sampleRate, frames, offsetFrames, read: () => convert(stem.read()) };
+    return { ...stem, sampleRate, offsetFrames, channels: heard ? convert(stem.channels) : stem.channels.map(() => new Float32Array(frames)) };
   });
   return { stems: unified, converted };
 }
 
 // stems: [{ name, sampleRate, channels: Float32Array[] (1 or 2), offsetFrames, gainDb, pan, mute,
 // solo, params (mps-chain), width, automation, delay, depth }]; master: mps-chain. Returns the combined master and each audible
-// strip's output (after its chain, gain, pan and offset; before the master), all session-long.
-export function renderStemMix({ stems, master, masterOnly = false, onProgress = () => {} }) {
+// strip's output (after its chain, gain, pan and offset; before the master), all session-long. With onStrip
+// each strip is handed over as soon as it is rendered and not kept.
+export function renderStemMix({ stems, master, masterOnly = false, onStrip = null, onProgress = () => {} }) {
   if (!stems.length) throw new StemRenderError('Add stems first.');
   const rates = [...new Set(stems.map(stem => stem.sampleRate))];
   if (rates.length > 1) throw new StemRenderError(`Rendering needs one sample rate for all stems; these have ${rates.map(r => `${r} Hz`).join(' and ')}. Convert them with unifyRates() first.`);
-  const wide = stems.find(stem => stem.channels.length > 2);
-  if (wide) throw new StemRenderError(`${wide.name} has ${wide.channels.length} channels; rendering supports mono and stereo stems.`);
+  const wide = stems.find(stem => channelCountOf(stem) > 2);
+  if (wide) throw new StemRenderError(`${wide.name} has ${channelCountOf(wide)} channels; rendering supports mono and stereo stems.`);
   const sampleRate = rates[0];
   const playing = stems.filter(stem => audible(stem, stems));
-  const end = stem => stem.offsetFrames + stem.channels[0].length;
+  const end = stem => stem.offsetFrames + framesOf(stem);
   const sourceFrames = stems.reduce((longest, stem) => Math.max(longest, end(stem)), 0);
   // Echoes and reflections ring out past the last stem; without them the length is the session's own. They
   // are fed after the stem's chain, so the reverb of that chain echoes too.
@@ -106,7 +109,9 @@ export function renderStemMix({ stems, master, masterOnly = false, onProgress = 
   playing.forEach((stem, i) => {
     onProgress(`Rendering ${stem.name}…`, (0.8 * i) / Math.max(1, playing.length));
     // Silence after the stem's end lets its chain's tail run on to the end of the session.
-    const padded = stem.channels.map(channel => { const p = new Float32Array(frames - stem.offsetFrames); p.set(channel); return p; });
+    const source = stem.channels ?? stem.read();
+    if (source[0].length !== framesOf(stem)) throw new StemRenderError(`${stem.name} changed while it was being rendered. Add it again.`);
+    const padded = source.map(channel => { const p = new Float32Array(frames - stem.offsetFrames); p.set(channel); return p; });
     const processed = renderChain(validateChain(stem.params), padded, sampleRate).channels;
     const gain = dbToGain(stem.gainDb);
     const width = validateStemWidth(stem.width);
@@ -140,7 +145,9 @@ export function renderStemMix({ stems, master, masterOnly = false, onProgress = 
     // Measured on what the strip sends to the bus: zero-lag correlation and mono fold-down, and the
     // same below the stem's bass crossover.
     const stereo = { ...measureStereo(out[0], out[1]), low: measureLowBand(out[0], out[1], width.crossoverHz, sampleRate), crossoverHz: width.crossoverHz };
-    strips.push({ name: stem.name, channels: out, stereo });
+    const strip = { name: stem.name, channels: out, stereo };
+    if (onStrip) onStrip(strip, i);
+    else strips.push(strip);
   });
   onProgress('Rendering the master chain…', 0.85);
   const combined = renderChain(validateChain(master), bus, sampleRate);
