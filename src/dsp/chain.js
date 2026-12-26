@@ -26,6 +26,7 @@ const RMS_SECONDS = 0.01;
 export const SLOW_ATTACK_SECONDS = 0.3;
 export const SLOW_RELEASE = 5;
 const FET_SPEED_DB = 6;
+const METERED = ['deEsserGainReductionDb', 'multibandLowGainReductionDb', 'multibandMidGainReductionDb', 'multibandHighGainReductionDb', 'compressorGainReductionDb', 'limiterGainReductionDb'];
 const TINY = 1e-30; // filter states below this are set to zero (no subnormal slow-downs)
 
 const dbToGain = db => 10 ** (db / 20);
@@ -200,7 +201,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
     minValues: new Float64Array(lookahead + 1), minIndex: new Float64Array(lookahead + 1), minHead: 0, minTail: 0,
     // Box average of the released gain over the look-ahead window.
     box: new Float64Array(lookahead).fill(1), boxAt: 0, boxSum: lookahead,
-    envelope: 1, count: 0,
+    envelope: 1, count: 0, detecting: false,
     ceiling: 1, inputGain: 1, releaseCoefficient: 0, gainReductionDb: 0,
   };
   // Space (reverb) state, sized for this sample rate.
@@ -291,6 +292,11 @@ export function createChain(initialParams, sampleRate, channelCount) {
     if (mix[name] !== mixTarget[name]) mix[name] = mixTarget[name] > mix[name] ? Math.min(1, mix[name] + 1 / rampSamples) : Math.max(0, mix[name] - 1 / rampSamples);
   };
 
+  function startLimiterDetector() {
+    lim.box.fill(1); lim.boxSum = lookahead; lim.envelope = 1; lim.minHead = lim.minTail = 0;
+    lim.detecting = true;
+  }
+
   function clearAll() {
     eqBands = eqBands.map((_, c) => eqBandsFor(c).map(band => bandState(band, sampleRate)));
     for (const dynamic of dynamics) dynamic.reset();
@@ -304,7 +310,7 @@ export function createChain(initialParams, sampleRate, channelCount) {
     comp.envelope = 0;
     for (const state of comp.sidechain) state.s1 = state.s2 = 0;
     for (const list of [lim.history, lim.wet, lim.dry]) list.forEach(buffer => buffer.fill(0));
-    lim.box.fill(1); lim.boxSum = lookahead; lim.envelope = 1; lim.minHead = 0; lim.minTail = 0;
+    startLimiterDetector();
   }
 
   function resetState() {
@@ -323,6 +329,36 @@ export function createChain(initialParams, sampleRate, channelCount) {
     return x + (-Math.SQRT2 * v1 - v2) * mix.sidechain;
   }
 
+  // The compressor's detector: one sample of what it hears moves the reduction.
+  function detect(dl, dr) {
+    // Bus follows the average power of the channels, the other modes the louder channel.
+    const average = comp.mode === 'bus' && channelCount === 2;
+    let level;
+    if (params.compressor.detector === 'rms') {
+      comp.envelope = comp.rms * comp.envelope + (1 - comp.rms) * (average ? (dl * dl + dr * dr) / 2 : Math.max(dl * dl, dr * dr));
+      level = Math.sqrt(comp.envelope);
+    } else {
+      level = average ? Math.sqrt((dl * dl + dr * dr) / 2) : Math.max(Math.abs(dl), Math.abs(dr));
+    }
+    const x = 20 * Math.log10(level > 1e-12 ? level : 1e-12);
+    const over = x - comp.threshold;
+    let target;
+    if (2 * over < -comp.knee) target = 0;
+    else if (comp.knee > 0 && 2 * Math.abs(over) <= comp.knee) target = (1 / comp.ratio - 1) * (over + comp.knee / 2) ** 2 / (2 * comp.knee);
+    else target = over / comp.ratio - over;
+    const attack = comp.mode === 'fet' && target < comp.gainDb ? comp.attack ** (1 + (comp.gainDb - target) / FET_SPEED_DB) : comp.attack;
+    comp.gainDb = target < comp.gainDb ? attack * comp.gainDb + (1 - attack) * target : comp.release * comp.gainDb + (1 - comp.release) * target;
+    if (comp.gainDb > -1e-12) comp.gainDb = 0; // exactly unity gain below the threshold
+    comp.reductionDb = comp.gainDb;
+    if (comp.mode === 'opto' || comp.mode === 'bus') {
+      comp.slowDb = target < comp.slowDb ? comp.slowAttack * comp.slowDb + (1 - comp.slowAttack) * target : comp.slowRelease * comp.slowDb + (1 - comp.slowRelease) * target;
+      if (comp.slowDb > -1e-12) comp.slowDb = 0;
+      // Opto: half of the reduction comes and goes with each stage. Bus: the set attack and release
+      // work as they are, but the last half of the slow stage is held longer.
+      comp.reductionDb = comp.mode === 'opto' ? (comp.gainDb + comp.slowDb) / 2 : Math.min(comp.gainDb, comp.slowDb / 2);
+    }
+  }
+
   // One sample through one band, with its ramps and fades.
   function runBand(band, x) {
     if (band.steps > 0 && clock % band.interval === 0) stepBand(band, sampleRate);
@@ -335,8 +371,50 @@ export function createChain(initialParams, sampleRate, channelCount) {
     return y + (old - y) * w;
   }
 
+  // Every processor off and nothing on its way there: the state of most stems of a session.
+  const names = Object.keys(mix);
+  function resting() {
+    for (const name of names) if (mix[name] !== 0 || mixTarget[name] !== 0) return false;
+    for (const name in comp.target) if (comp[name] !== comp.target[name]) return false;
+    return lim.ceiling === lim.target.ceiling && lim.inputGain === lim.target.inputGain;
+  }
+
+  // The same result as process() for such a chain, at a fraction of the cost (24 stems play at once,
+  // LAS-262): the sound is only delayed, and what a processor needs to start mid-play is kept up to date.
+  function rest(inputs, outputs, frames) {
+    const left = inputs[0], right = inputs[1] ?? left, stereo = channelCount === 2, { inputGain } = lim, length = limiterDelay + 1;
+    for (let n = 0; n < frames; n++) {
+      let l = left ? left[n] : 0, r = stereo && right ? right[n] : 0;
+      if (!Number.isFinite(l)) { l = 0; meters.nonFiniteInputs++; }
+      if (!Number.isFinite(r)) { r = 0; meters.nonFiniteInputs++; }
+      detect(l, r);
+      saturation.process(l, r, false);
+      const at = lim.delayAt, read = at + 1 === length ? 0 : at + 1, h = lim.historyAt;
+      l = saturation.dry[0];
+      lim.dry[0][at] = l;
+      lim.history[0][h] = lim.history[0][h + historyLength] = lim.wet[0][at] = l * inputGain;
+      outputs[0][n] = lim.dry[0][read];
+      if (stereo) {
+        r = saturation.dry[1];
+        lim.dry[1][at] = r;
+        lim.history[1][h] = lim.history[1][h + historyLength] = lim.wet[1][at] = r * inputGain;
+        outputs[1][n] = lim.dry[1][read];
+      }
+      lim.delayAt = read;
+      lim.historyAt = h + 1 === historyLength ? 0 : h + 1;
+    }
+    clock += frames;
+    lim.detecting = false;
+    for (const name of METERED) meters[name] = 0;
+    if (!Number.isFinite(comp.gainDb) || !Number.isFinite(comp.slowDb)) {
+      resetState();
+      for (const output of outputs) output.fill(0, 0, frames);
+    }
+  }
+
   // Processes `frames` samples from inputs[c] into outputs[c] (Float32Array or Float64Array).
   function process(inputs, outputs, frames) {
+    if (resting()) { rest(inputs, outputs, frames); return; }
     multibandPeaks.fill(0);
     let deEsserPeak = 0, compressorPeak = 0, limiterPeak = 0;
     for (let n = 0; n < frames; n++, clock++) {
@@ -427,34 +505,9 @@ export function createChain(initialParams, sampleRate, channelCount) {
           dl = sidechain(l, comp.sidechain[0]);
           if (channelCount === 2) dr = sidechain(r, comp.sidechain[1]);
         }
-        // Bus follows the average power of the channels, the other modes the louder channel.
-        const average = comp.mode === 'bus' && channelCount === 2;
-        let level;
-        if (params.compressor.detector === 'rms') {
-          comp.envelope = comp.rms * comp.envelope + (1 - comp.rms) * (average ? (dl * dl + dr * dr) / 2 : Math.max(dl * dl, dr * dr));
-          level = Math.sqrt(comp.envelope);
-        } else {
-          level = average ? Math.sqrt((dl * dl + dr * dr) / 2) : Math.max(Math.abs(dl), Math.abs(dr));
-        }
-        const x = 20 * Math.log10(level > 1e-12 ? level : 1e-12);
-        const over = x - comp.threshold;
-        let target;
-        if (2 * over < -comp.knee) target = 0;
-        else if (comp.knee > 0 && 2 * Math.abs(over) <= comp.knee) target = (1 / comp.ratio - 1) * (over + comp.knee / 2) ** 2 / (2 * comp.knee);
-        else target = over / comp.ratio - over;
-        const attack = comp.mode === 'fet' && target < comp.gainDb ? comp.attack ** (1 + (comp.gainDb - target) / FET_SPEED_DB) : comp.attack;
-        comp.gainDb = target < comp.gainDb ? attack * comp.gainDb + (1 - attack) * target : comp.release * comp.gainDb + (1 - comp.release) * target;
-        if (comp.gainDb > -1e-12) comp.gainDb = 0; // exactly unity gain below the threshold
-        comp.reductionDb = comp.gainDb;
-        if (comp.mode === 'opto' || comp.mode === 'bus') {
-          comp.slowDb = target < comp.slowDb ? comp.slowAttack * comp.slowDb + (1 - comp.slowAttack) * target : comp.slowRelease * comp.slowDb + (1 - comp.slowRelease) * target;
-          if (comp.slowDb > -1e-12) comp.slowDb = 0;
-          // Opto: half of the reduction comes and goes with each stage. Bus: the set attack and release
-          // work as they are, but the last half of the slow stage is held longer.
-          comp.reductionDb = comp.mode === 'opto' ? (comp.gainDb + comp.slowDb) / 2 : Math.min(comp.gainDb, comp.slowDb / 2);
-        }
-        const gain = dbToGain(comp.reductionDb + comp.makeup);
+        detect(dl, dr);
         if (mix.compressor > 0) {
+          const gain = dbToGain(comp.reductionDb + comp.makeup);
           const cl = l * gain, cr = r * gain;
           l = mix.compressor === 1 ? cl : l + (cl - l) * mix.compressor;
           r = mix.compressor === 1 ? cr : r + (cr - r) * mix.compressor;
@@ -548,12 +601,17 @@ export function createChain(initialParams, sampleRate, channelCount) {
       lim.delayAt = read;
       let outL = lim.dry[0][read], outR = channelCount === 2 ? lim.dry[1][read] : 0;
       {
-        // Keep the detector warm through bypass. Mirroring the ring gives a contiguous FIR window.
+        // The history is kept through bypass. Mirroring the ring gives a contiguous FIR window.
         const h = lim.historyAt;
         const newest = h + historyLength;
         lim.history[0][h] = lim.history[0][newest] = gl;
         if (channelCount === 2) lim.history[1][h] = lim.history[1][newest] = gr;
         lim.historyAt = h + 1 === historyLength ? 0 : h + 1;
+      }
+      if (mix.limiter > 0) {
+        // Switched on, the detector is ready after its look-ahead, long before the limiter has faded in.
+        if (!lim.detecting) startLimiterDetector();
+        const newest = (lim.historyAt === 0 ? historyLength : lim.historyAt) - 1 + historyLength;
         const safeSample = lim.ceiling / DETECTOR_BOUND;
         let peak = lim.ceiling;
         for (let c = 0; c < channelCount; c++) {
@@ -585,14 +643,12 @@ export function createChain(initialParams, sampleRate, channelCount) {
         lim.boxAt = (lim.boxAt + 1) % lookahead;
         if (lim.boxAt === 0) lim.boxSum = lim.box.reduce((a, b) => a + b, 0); // no drift from running sums
         const gain = Math.min(1, lim.boxSum / lookahead);
-        if (mix.limiter > 0) {
-          const wl = lim.wet[0][read] * gain, wr = channelCount === 2 ? lim.wet[1][read] * gain : 0;
-          outL = mix.limiter === 1 ? wl : outL + (wl - outL) * mix.limiter;
-          outR = mix.limiter === 1 ? wr : outR + (wr - outR) * mix.limiter;
-          const reduction = gain < 1 ? -20 * Math.log10(gain) : 0;
-          if (reduction > limiterPeak) limiterPeak = reduction;
-        }
-      }
+        const wl = lim.wet[0][read] * gain, wr = channelCount === 2 ? lim.wet[1][read] * gain : 0;
+        outL = mix.limiter === 1 ? wl : outL + (wl - outL) * mix.limiter;
+        outR = mix.limiter === 1 ? wr : outR + (wr - outR) * mix.limiter;
+        const reduction = gain < 1 ? -20 * Math.log10(gain) : 0;
+        if (reduction > limiterPeak) limiterPeak = reduction;
+      } else lim.detecting = false;
       outputs[0][n] = outL;
       if (channelCount === 2) outputs[1][n] = outR;
     }

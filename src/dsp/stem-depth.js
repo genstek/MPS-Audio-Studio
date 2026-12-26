@@ -44,7 +44,7 @@ export function createStemDepth(initial, sampleRate) {
   const lines = [new Float32Array(size), new Float32Array(size)];
   const filters = [new Float64Array(4), new Float64Array(4)]; // low cut z1 z2, high cut z1 z2
   const step = 1 / Math.max(1, Math.round(SWITCH_SECONDS * sampleRate));
-  const taps = TAP_GAINS.length;
+  const taps = TAP_GAINS.length, gains = Float64Array.from(TAP_GAINS);
   let write = 0, times, lowCut, highCut;
   let level = 1, waiting = null; // fading out for settings that wait, then in again
   // Frames in a row without input. At `size` the lines are empty; the filters ring a little longer, and at
@@ -93,10 +93,12 @@ export function createStemDepth(initial, sampleRate) {
         lines[0][write] = inLeft;
         lines[1][write] = inRight;
         for (let side = 0; side < 2; side++) {
+          const own = lines[side], other = lines[1 - side], delays = times[side];
           let sum = 0;
-          for (let t = 0; t < taps; t++) {
-            const at = write - times[side][t];
-            sum += TAP_GAINS[t] * lines[t % 2 === 0 ? side : 1 - side][at < 0 ? at + size : at];
+          for (let t = 0; t < taps; t += 2) {
+            const one = write - delays[t], next = write - delays[t + 1];
+            sum += gains[t] * own[one < 0 ? one + size : one];
+            sum += gains[t + 1] * other[next < 0 ? next + size : next];
           }
           (side === 0 ? outLeft : outRight)[n] = level * filter(sum, filters[side]);
         }

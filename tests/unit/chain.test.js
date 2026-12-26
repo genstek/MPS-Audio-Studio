@@ -347,6 +347,43 @@ describe('LAS-27 chain behaviour', () => {
     expect(out.subarray(38400 + 2000)).toEqual(tone.subarray(38400 + 2000 - chain.latency, tone.length - chain.latency));
   });
 
+  // LAS-262: a chain with everything off takes a short path. What it keeps ready must be what a chain on the long path has.
+  test('a processor switched on after everything was off sounds as if it had listened all along', () => {
+    const rate = 48000, input = programme(), at = 24064, settled = at + 1200; // the switch fades in over 960 samples
+    const after = (from, to) => {
+      const chain = createChain(from, rate, 2);
+      const out = input.map(channel => new Float32Array(channel.length));
+      let reduction = null;
+      for (let start = 0; start < input[0].length; start += 128) {
+        if (start === at) chain.setParams(to);
+        chain.process(input.map(c => c.subarray(start, start + 128)), out.map(c => c.subarray(start, start + 128)), Math.min(128, input[0].length - start));
+        if (start === at) reduction = chain.meters.compressorGainReductionDb;
+      }
+      return { out, reduction };
+    };
+    const compressor = { threshold: -30, ratio: 4, attack: 200, release: 1000 }; // slow, so a cold start would show
+    const cold = neutral({ compressor }), on = neutral({ compressor: { ...compressor, enabled: true } });
+    const switched = after(cold, on), always = after(on, on);
+    expect(always.reduction).toBeGreaterThan(5);
+    expect(switched.reduction).toBe(always.reduction);
+    const limited = neutral({ limiter: { enabled: true, ceiling: -6, release: 50 } });
+    const lateLimiter = after(neutral({ limiter: { ceiling: -6, release: 50 } }), limited);
+    for (let c = 0; c < 2; c++) {
+      expect(switched.out[c].subarray(settled)).toEqual(always.out[c].subarray(settled));
+      expect(switched.out[c].subarray(0, at)).toEqual(after(neutral(), neutral()).out[c].subarray(0, at));
+      expect(db(truePeak(lateLimiter.out[c].subarray(settled)))).toBeLessThanOrEqual(-5.8);
+    }
+  });
+
+  test('with everything off, non-finite input becomes silence and is counted, and the sound is only delayed', () => {
+    const input = f32(sine({ frequency: 500, dbfs: -6, seconds: 0.2 }));
+    const clean = Float32Array.from(input);
+    for (const [at, value] of [[100, NaN], [200, Infinity], [300, -Infinity]]) { input[at] = value; clean[at] = 0; }
+    const result = renderChain(neutral(), [input], 48000);
+    expect(result.channels[0]).toEqual(clean);
+    expect(result.meters).toMatchObject({ nonFiniteInputs: 3, resets: 0 });
+  });
+
   test('non-finite input samples become silence; the output stays finite and is counted', () => {
     const input = f32(sine({ frequency: 500, dbfs: -6, seconds: 0.2 }));
     input[100] = NaN; input[200] = Infinity; input[300] = -Infinity;

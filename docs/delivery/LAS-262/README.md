@@ -1,6 +1,6 @@
 # LAS-262: release validation of the spatial mixer and automation (LAS-253)
 
-**Result: not ready to release.** The browser measurements passed on an Apple Silicon Mac after one fix (see [Apple Silicon](#apple-silicon-2026-12-24)). The Mac app, an Intel iMac and listening are still open.
+**Result: not ready to release.** The browser measurements passed on an [Apple Silicon](#apple-silicon-2026-12-24) Mac and an [Intel iMac](#intel-imac-2026-12-25), each after one fix. Running the Mac app and listening are still open.
 
 - **Application code tested:** `ee6ffc2c2aca0d5cf18be7046927e532f294b7cd` (LAS-261, the end of the stack #159 to #164). This change adds tests, a script and this folder, and no application code.
 - **Environment:** Linux 6.18 x64 cloud container, Intel Xeon 2.10 GHz, 4 cores, 15.7 GiB, headless Chromium 156.0.8078.4. **Audio device: none.** All audio is synthetic.
@@ -44,15 +44,15 @@ The unit file has 3 tests and the browser file 9; all passed. Automation timing,
 
 **R1. Memory of a long export: fixed after this measurement.** The worker held all decoded stems, all rendered strips and all finished files at once. On the Mac below this made the 96 kHz export of every stem fail, twice out of two runs, with `RangeError: Array buffer allocation failed`, while macOS itself had memory left. Now one stem at a time is read, rendered, checked and written. Same container and session as the table above, 48 kHz: 6136 MiB instead of 11018 for every stem, 4373 instead of 7270 for the master alone. A Mac with 8 GB is still untested.
 
-**R2. Underruns while playing 24 stems.** Seen once in four playback steps, on a shared container without an audio device. Decide after the Mac runs.
+**R2. Dropouts while playing 24 stems: fixed after this measurement.** The Intel iMac below could not play them in real time. A stem chain with every processor off still ran the limiter's peak detector and all bookkeeping for each sample. It now only delays the sound and takes about a fifth of the processor time or less. Stems with their own processors switched on still cost more; how many of those an older Mac can play is not measured.
 
 ## Untested
 
 | Check | Status |
 | --- | --- |
-| Intel iMac, 24 stereo stems of 4:10 at 48 kHz | **UNTESTED** |
+| Intel iMac, 24 stereo stems of 4:10 at 48 kHz | Browser measurement **passed** with the fix of R2, see below. Steps 3 to 8 **UNTESTED**, except that the Mac app builds |
 | Apple Silicon, the same | Browser measurement **passed**, see below. Steps 3 to 8 **UNTESTED** |
-| 96 kHz at full length | **Passed** on Apple Silicon in Chromium, with the fix of R1. Intel **UNTESTED** |
+| 96 kHz at full length | **Passed** on Apple Silicon in Chromium, with the fix of R1, and on Intel in Chrome with the fix of R2 |
 | LAS-230 (#145), sound distortion on mouse movement in the Mac app | **UNTESTED natively.** The Chromium test does not close it. |
 | Safari, the Mac app (WebKit), Firefox | **UNTESTED** for this list |
 | Listening | **NOT DONE** |
@@ -74,6 +74,31 @@ MacBook Pro (Mac15,7), M3 Pro, 12 cores, 36 GB, macOS 27.4, visible Chromium 156
 - Unit tests on `6115054`: 967 passed, 3 skipped.
 - The Mac app was not built: the machine has only the Command Line Tools, not Xcode.
 
+## Intel iMac, 2026-12-25
+
+iMac18,3, i7-7700K, 64 GB, macOS 13.7.8, Google Chrome 159 with an empty profile (Playwright's Chromium does not support macOS 13), sound device at 48 kHz. 24 generated stereo stems with automation, delay and depth.
+
+Playback, 30 s per line, mouse still / moving:
+
+| Code | Files | Position after 30 s | Underruns | Processor |
+| --- | --- | --- | --- | --- |
+| `07d1065`, before | 48 kHz | 26.35 / 26.11 s | **all the time** | 159 / 163 % |
+| `07d1065`, before | 96 kHz | 24.64 / 23.85 s | **all the time** | 163 / 164 % |
+| `64b0055`, after | 48 kHz | 29.99 / 30.00 s | 0 / 0 | 104 / 108 % |
+| `64b0055`, after | 96 kHz | 30.01 / 30.01 s | 0 / 0 | 103 / 107 % |
+
+Exports of 4:10 on `07d1065`, all completed:
+
+| Step | 48 kHz | 96 kHz |
+| --- | --- | --- |
+| Export the master alone | 331 s, 5765 MiB | 610 s, 7788 MiB |
+| Export the master and every stem | 467 s, 7476 MiB | 797 s, 9683 MiB |
+
+- Playback after the fix used files of 2 minutes. The exports were not repeated after it.
+- With 12 stems the old code had no underruns.
+- Unit tests on `64b0055`: 971 passed, 3 skipped. On `07d1065` three audio tests ran into the 5 s limit under load; the limit is now 20 s.
+- The Mac app was built (`07d1065`, development build, Intel and Apple Silicon) and not started.
+
 ## Steps for each Mac (Intel iMac, then Apple Silicon)
 
 1. Note the macOS version, model, processor, memory, `git rev-parse HEAD`, output device and its sample rate.
@@ -89,6 +114,7 @@ MacBook Pro (Mac15,7), M3 Pro, 12 cores, 36 GB, macOS 27.4, visible Chromium 156
 
 | Machine, macOS, memory | Build | Device, rate | Step | Result |
 | --- | --- | --- | --- | --- |
+| iMac18,3 i7-7700K, macOS 13.7.8, 64 GB | `07d1065`, `64b0055` | SteelSeries Arena 7, 48 kHz | 1, 2 | Passed after the fix, table above |
 | MacBook Pro M3 Pro, macOS 27.4, 36 GB | `07d91c0` | not noted, 48 and 96 kHz | 1, 2 | Passed, table above |
 
 ### Listening notes
