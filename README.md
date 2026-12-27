@@ -3,8 +3,8 @@
 [![tests](https://github.com/genstek/MPS-Audio-Studio/actions/workflows/tests.yml/badge.svg)](https://github.com/genstek/MPS-Audio-Studio/actions/workflows/tests.yml)
 
 A small web app for mixing and mastering audio in the browser (React, Vite, Web Audio API).
-I use it as my QA practice project: test plans, manual and exploratory testing, bug reports and automated tests.
-The code was written with AI coding tools. Test design, review and bug finding are my part.
+It is my own product, now a working prototype that I use to remaster my own tracks.
+I set the requirements, plan the tests, test by hand, report bugs and decide what gets merged. AI coding tools write most of the code.
 
 **Tests in this repo**
 
